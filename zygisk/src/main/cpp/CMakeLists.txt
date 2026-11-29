@@ -16,7 +16,6 @@ set(ZYGISK_EXPORT_MAP "${CMAKE_CURRENT_BINARY_DIR}/zygisk.exports.map")
 file(WRITE "${ZYGISK_EXPORT_MAP}" "{
     global:
         zygisk_module_entry;
-        zygisk_companion_entry;
     local:
         *;
 };
