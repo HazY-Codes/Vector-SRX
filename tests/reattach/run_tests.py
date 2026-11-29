@@ -26,8 +26,17 @@ def main():
     for module in ['daemon', 'zygisk', 'xposed', 'services/daemon-service', 'services/manager-service']:
         paths += [ROOT / module / 'build/intermediates/built_in_kotlinc/release/compileReleaseKotlin/classes',
                   ROOT / module / 'build/intermediates/javac/release/compileReleaseJavaWithJavac/classes']
-    stdlib = args.gradle_cache / 'caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib'
-    paths.append(sorted(stdlib.glob('*/*/*.jar'))[-1])
+    stdlib_dir = args.gradle_cache / 'caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib'
+    stdlib_jars = sorted(stdlib_dir.glob('*/*/*.jar'))
+    if stdlib_jars:
+        paths.append(stdlib_jars[-1])
+    else:
+        kotlinc = os.environ.get('KOTLINC') or 'kotlinc'
+        from shutil import which
+        resolved_kotlinc = which(kotlinc)
+        if not resolved_kotlinc:
+            raise FileNotFoundError(f'No kotlin-stdlib jar found under {stdlib_dir}')
+        paths.append(Path(resolved_kotlinc).resolve().parents[1] / 'lib/kotlin-stdlib.jar')
     paths.append(sorted((args.sdk / 'platforms').glob('android-*/android.jar'))[-1])
     paths += list((ROOT / 'hiddenapi/stubs/build/libs').glob('*.jar'))
     cp = os.pathsep.join(map(str, paths))
@@ -46,7 +55,8 @@ def main():
     generated = args.output / 'handshake.cpp'
     generated.write_text(fixture.replace('// PRODUCTION_FUNCTIONS', functions))
     executable = args.output / 'handshake'
-    subprocess.run(['c++', '-std=c++17', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
+    cxx = os.environ.get('CXX') or 'c++'
+    subprocess.run([cxx, '-std=c++17', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
                     str(generated), '-o', str(executable)], check=True)
     subprocess.run([str(executable)], check=True)
     print('Native source SHA-256:', hashlib.sha256(native.encode()).hexdigest())

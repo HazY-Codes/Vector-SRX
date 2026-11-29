@@ -3,6 +3,7 @@
 #include <dlfcn.h>
 #include <dobby.h>
 
+#include <cstdint>
 #include <string>
 #include <utils/hook_helper.hpp>
 
@@ -113,22 +114,32 @@ void RegisterNativeLib(const std::string &library_name);
 
 #if defined(__aarch64__)
 inline void *ResolveOEMVeneer(void *target) {
-    if (!target) return nullptr;
+    for (int depth = 0; depth < 4; ++depth) {
+        if (!target || (reinterpret_cast<uintptr_t>(target) & 0x3U) != 0) {
+            return target;
+        }
 
-    auto *insn = static_cast<uint32_t *>(target);
+        auto *insn = static_cast<uint32_t *>(target);
 
-    // Check for 'ldr x17, pc+8' (0x58000051) followed by 'br x17' (0xd61f0220)
-    if (insn[0] == 0x58000051 && insn[1] == 0xd61f0220) {
-        void *real_target = *reinterpret_cast<void **>(insn + 2);
-        LOGW("OEM veneer (x17) detected at {}, resolving to {}", target, real_target);
-        return real_target;
-    }
+        // Check for 'ldr x17, pc+8' (0x58000051) followed by 'br x17' (0xd61f0220)
+        if (insn[0] == 0x58000051 && insn[1] == 0xd61f0220) {
+            void *real_target = *reinterpret_cast<void **>(insn + 2);
+            if (!real_target || real_target == target) return target;
+            LOGW("OEM veneer (x17) detected at {}, resolving to {}", target, real_target);
+            target = real_target;
+            continue;
+        }
 
-    // Check for 'ldr x16, pc+8' (0x58000050) followed by 'br x16' (0xd61f0200)
-    if (insn[0] == 0x58000050 && insn[1] == 0xd61f0200) {
-        void *real_target = *reinterpret_cast<void **>(insn + 2);
-        LOGW("OEM veneer (x16) detected at {}, resolving to {}", target, real_target);
-        return real_target;
+        // Check for 'ldr x16, pc+8' (0x58000050) followed by 'br x16' (0xd61f0200)
+        if (insn[0] == 0x58000050 && insn[1] == 0xd61f0200) {
+            void *real_target = *reinterpret_cast<void **>(insn + 2);
+            if (!real_target || real_target == target) return target;
+            LOGW("OEM veneer (x16) detected at {}, resolving to {}", target, real_target);
+            target = real_target;
+            continue;
+        }
+
+        break;
     }
 
     return target;

@@ -4,7 +4,11 @@
 # post-fs-data.sh and service.sh also invoke this script idempotently to cover
 # upgrades from older builds that lacked the pre-stop hook.
 [ "$KSU" = true ] || [ "$APATCH" = true ] || [ "$1" = "--force" ] || exit 0
-MODDIR=$(CDPATH= cd -- "${0%/*}" && pwd -P) || exit 1
+case "$0" in
+    */*) moddir_arg="${0%/*}" ;;
+    *) moddir_arg="." ;;
+esac
+MODDIR=$(CDPATH= cd -- "$moddir_arg" && pwd -P) || exit 1
 
 log_warn() {
     if command -v log >/dev/null 2>&1; then

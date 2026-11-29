@@ -47,6 +47,9 @@ object ModuleDatabase {
   const val SYSTEM_FRAMEWORK_PACKAGE = "system"
   const val SYSTEM_FRAMEWORK_ALIAS = "android"
 
+  fun normalizeScopePackage(packageName: String): String =
+      if (packageName == SYSTEM_FRAMEWORK_ALIAS) SYSTEM_FRAMEWORK_PACKAGE else packageName
+
   /** The one database handle. [ConfigCache], [PreferenceStore] and the CLI all borrow it. */
   val dbHelper = Database()
 
@@ -304,7 +307,12 @@ object ModuleDatabase {
     // Last line of defence for staticScope. The manager, the socket CLI, a backup restore and a
     // module's own requestScope all end up here, so refusing here covers every one of them.
     ConfigCache.staticScopeOf(packageName)?.let { claimed ->
-      val beyond = scope.map { it.packageName }.distinct().filterNot { claimed.contains(it) }
+      val normalizedClaimed = claimed.map(::normalizeScopePackage).toSet()
+      val beyond =
+          scope
+              .map { normalizeScopePackage(it.packageName) }
+              .distinct()
+              .filterNot { normalizedClaimed.contains(it) }
       if (beyond.isNotEmpty()) {
         Log.w(TAG, "$packageName fixes its scope; refusing to add ${beyond.joinToString()}")
         return false
@@ -341,9 +349,7 @@ object ModuleDatabase {
         // The framework target is normalized to one spelling here: the manager says `system`, the
         // libxposed API, the modules and the CLI say `android`, and a row stored under the alias
         // spelling used to match no reader at all.
-        val appPackage =
-            if (app.packageName == SYSTEM_FRAMEWORK_ALIAS) SYSTEM_FRAMEWORK_PACKAGE
-            else app.packageName
+        val appPackage = normalizeScopePackage(app.packageName)
         val userId = if (appPackage == SYSTEM_FRAMEWORK_PACKAGE) 0 else app.userId
         values.put("app_pkg_name", appPackage)
         values.put("user_id", userId)
@@ -367,20 +373,21 @@ object ModuleDatabase {
    * @return how many rows went.
    */
   fun pruneScopeToClaimed(packageName: String, claimed: Set<String>): Int {
+    val normalizedClaimed = claimed.map(::normalizeScopePackage).toSet()
     val db = dbHelper.writableDatabase
     return runCatching {
           val mid =
               db.compileStatement("SELECT mid FROM modules WHERE module_pkg_name = ?")
                   .apply { bindString(1, packageName) }
                   .simpleQueryForLong()
-          val placeholders = claimed.joinToString(",") { "?" }
-          if (claimed.isEmpty()) {
+          val placeholders = normalizedClaimed.joinToString(",") { "?" }
+          if (normalizedClaimed.isEmpty()) {
             db.delete("scope", "mid = ?", arrayOf(mid.toString()))
           } else {
             db.delete(
                 "scope",
                 "mid = ? AND app_pkg_name NOT IN ($placeholders)",
-                arrayOf(mid.toString()) + claimed.toTypedArray())
+                arrayOf(mid.toString()) + normalizedClaimed.toTypedArray())
           }
         }
         .onFailure { Log.e(TAG, "Failed to prune the scope of $packageName", it) }

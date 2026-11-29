@@ -136,13 +136,13 @@ lsplant::InitInfo VectorModule::MakeArtHookInitInfo() {
             [](auto target, auto replace) -> void * {
                 void *backup = nullptr;
                 if (HookInline(target, replace, &backup) != 0) return nullptr;
-                RecordArtInlineHookInvalidationTarget(target);
+                RecordArtInlineHookInvalidationTarget(ResolveOEMVeneer(target));
                 return backup;
             },
         .inline_unhooker =
             [](auto target) {
                 if (UnhookInline(target) != 0) return false;
-                ForgetArtInlineHookInvalidationTarget(target);
+                ForgetArtInlineHookInvalidationTarget(ResolveOEMVeneer(target));
                 return true;
             },
         .art_symbol_resolver =
@@ -393,7 +393,7 @@ void VectorModule::postAppSpecialize(const zygisk::AppSpecializeArgs *args) {
     // Hand off control to the Java side of the framework.
     bool entered = this->FindAndCall(
         env_, "forkCommon", "(ZZLjava/lang/String;Ljava/lang/String;Landroid/os/IBinder;)V",
-        JNI_FALSE, JNI_FALSE, args->nice_name, args->app_data_dir, binder.get(), is_manager_app_);
+        JNI_FALSE, JNI_FALSE, args->nice_name, args->app_data_dir, binder.get());
 
     // Run this before LoadedApk creates the application's class loader and before app protection
     // libraries can observe or derive state from the temporary LSPlant/Dobby patches. forkCommon
@@ -499,8 +499,7 @@ void VectorModule::postServerSpecialize(const zygisk::ServerSpecializeArgs *args
     auto system_name = lsplant::ScopedLocalRef(env_, env_->NewStringUTF("system"));
     bool entered = this->FindAndCall(
         env_, "forkCommon", "(ZZLjava/lang/String;Ljava/lang/String;Landroid/os/IBinder;)V",
-        JNI_TRUE, is_late_inject, system_name.get(), nullptr, manager_binder.get(),
-        is_manager_app_);
+        JNI_TRUE, is_late_inject, system_name.get(), nullptr, manager_binder.get());
 
     if (entered) {
         LOGI("Injected Vector framework into system_server.");

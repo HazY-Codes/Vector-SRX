@@ -3,6 +3,7 @@ import com.android.build.api.dsl.CommonExtension
 import com.android.build.gradle.api.AndroidBasePlugin
 import com.ncorti.ktfmt.gradle.tasks.KtfmtFormatTask
 import java.io.ByteArrayOutputStream
+import java.io.File
 import javax.inject.Inject
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.ValueSource
@@ -300,15 +301,35 @@ subprojects {
                         "-DPHMAP_HAVE_SSSE3=0",
                     )
 
+                // CMake 4.5+ enables `import std` synthesis for C++23 targets and probes the host
+                // compiler path (/usr/include/c++/15/bits/std.cc), which fails under the NDK
+                // sysroot. Point the synthesized target at the NDK's own libc++.modules.json.
+                val sdkDir = System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+                val libcxxModulesJson =
+                    sdkDir
+                        ?.let { file("$it/ndk/$androidCompileNdkVersion/toolchains/llvm/prebuilt") }
+                        ?.listFiles()
+                        ?.firstOrNull(File::isDirectory)
+                        ?.let { prebuilt ->
+                            prebuilt
+                                .resolve("lib/x86_64-unknown-linux-gnu/libc++.modules.json")
+                                .takeIf(File::isFile)
+                                ?: prebuilt.resolve("lib").listFiles()?.firstNotNullOfOrNull {
+                                    it.resolve("libc++.modules.json").takeIf(File::isFile)
+                                }
+                        }
+
                 val args =
-                    listOf(
+                    listOfNotNull(
                         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                         "-DCMAKE_CXX_MODULE_STD=OFF",
+                        "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF",
                         "-DFMT_MODULE=OFF",
                         "-DVECTOR_ROOT=${rootDir.absolutePath}",
                         // Enforce 16 KB page size alignment for Android 15+ compatibility
                         "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384",
                         "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-z,max-page-size=16384",
+                        libcxxModulesJson?.let { "-DCMAKE_CXX_STDLIB_MODULES_JSON=$it" },
                     )
 
                 externalNativeBuild {

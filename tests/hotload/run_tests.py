@@ -10,6 +10,7 @@ import json
 import os
 import re
 from pathlib import Path
+import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,11 +44,24 @@ def main():
         return result.stdout
 
     kotlin_version = re.search(r'^kotlin = "([^"]+)"', (ROOT / 'gradle/libs.versions.toml').read_text(), re.M).group(1)
-    stdlib = next((args.gradle_cache / 'caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib' / kotlin_version).rglob('*.jar'))
+    stdlib_candidates = sorted(
+        (args.gradle_cache / 'caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib' / kotlin_version).rglob('*.jar')
+    )
+    if not stdlib_candidates:
+        stdlib_candidates = sorted(
+            (args.gradle_cache / 'caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib').glob('*/*/*.jar')
+        )
+    if stdlib_candidates:
+        stdlib = stdlib_candidates[-1]
+    else:
+        resolved_kotlinc = shutil.which(os.environ.get('KOTLINC') or 'kotlinc')
+        if not resolved_kotlinc:
+            raise FileNotFoundError('Could not locate kotlin-stdlib.jar in Gradle cache or kotlinc installation')
+        stdlib = Path(resolved_kotlinc).resolve().parents[1] / 'lib/kotlin-stdlib.jar'
     kotlin = ROOT / 'xposed/build/intermediates/built_in_kotlinc/release/compileReleaseKotlin/classes'
     java = ROOT / 'xposed/build/intermediates/javac/release/compileReleaseJavaWithJavac/classes'
     services = ROOT / 'services/daemon-service/build/intermediates/javac/release/compileReleaseJavaWithJavac/classes'
-    android = args.sdk / 'platforms/android-37.0/android.jar'
+    android = sorted((args.sdk / 'platforms').glob('android-*/android.jar'))[-1]
     classes = out / 'classes'
     classes.mkdir(exist_ok=True)
     cp = os.pathsep.join(map(str, [classes, kotlin, java, services, stdlib, android]))
@@ -68,6 +82,7 @@ def main():
     if args.baseline:
         variants.insert(0, ('baseline', args.baseline / 'baseline/native/src/jni/hook_bridge.cpp',
                            args.baseline / 'baseline-classes'))
+    cxx = os.environ.get('CXX') or shutil.which('g++') or shutil.which('clang++') or 'g++'
     for name, native, bytecode in variants:
         code = native.read_text()
         registry_start = code.index('struct HookItem {')
@@ -83,7 +98,7 @@ def main():
         cpp = out / f'{name}.cpp'
         cpp.write_text(generated)
         lib = out / f'lib{name}.so'
-        run('compile-native-' + name, ['g++', '-std=c++20', '-O2', '-fPIC', '-shared', '-pthread',
+        run('compile-native-' + name, [cxx, '-std=c++20', '-O2', '-fPIC', '-shared', '-pthread',
             '-Wall', '-Wextra', '-Werror', '-I' + str(args.jdk / 'include'),
             '-I' + str(args.jdk / 'include/linux'), '-I' + str(phmap), cpp, '-o', lib])
         runtime_cp = os.pathsep.join(map(str, [classes, bytecode, java, services, stdlib, android]))

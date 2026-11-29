@@ -193,87 +193,97 @@ object VectorDaemon {
                       reinjectionLease?.let { ", round=${it.round}" }.orEmpty())
             }
 
+            lateinit var activeBridge: IBinder
             while (true) {
-              bridgeService = ServiceManager.getService(bridgeServiceName)
-              if (bridgeService?.pingBinder() == true) break
-              Log.i(TAG, "`$bridgeServiceName` service not ready, waiting 1s...")
-              Thread.sleep(1000)
-            }
+              val candidate = ServiceManager.getService(bridgeServiceName)
+              if (candidate?.pingBinder() != true) {
+                Log.i(TAG, "`$bridgeServiceName` service not ready, waiting 1s...")
+                Thread.sleep(1000)
+                continue
+              }
 
-            // Setup death recipient to handle system_server crashes / soft restarts
-            val deathRecipient =
-                object : IBinder.DeathRecipient {
-                  override fun binderDied() {
-                    if (!bridgeBinder.compareAndSet(bridgeService, null)) return
-                    runCatching { bridgeService.unlinkToDeath(this, 0) }
+              // Setup death recipient to handle system_server crashes / soft restarts
+              val deathRecipient =
+                  object : IBinder.DeathRecipient {
+                    override fun binderDied() {
+                      if (!bridgeBinder.compareAndSet(candidate, null)) return
+                      runCatching { candidate.unlinkToDeath(this, 0) }
 
-                    val leaseResult = FileSystem.tryAcquireReinjectionLease(daemonInstanceId)
-                    when (leaseResult.status) {
-                      FileSystem.ReinjectionLeaseStatus.BUSY -> {
-                        Log.i(
-                            TAG,
-                            "Daemon `$daemonInstanceId` saw system_server death but reinjection " +
-                                "is already in progress by " +
-                                "`${leaseResult.owner?.toLogString() ?: "another daemon"}`.")
-                        if (leaseResult.owner?.instanceId != daemonInstanceId) {
-                          terminateStaleDaemon(
-                              "Daemon `$daemonInstanceId` lost restart race to " +
+                      val leaseResult = FileSystem.tryAcquireReinjectionLease(daemonInstanceId)
+                      when (leaseResult.status) {
+                        FileSystem.ReinjectionLeaseStatus.BUSY -> {
+                          Log.i(
+                              TAG,
+                              "Daemon `$daemonInstanceId` saw system_server death but reinjection " +
+                                  "is already in progress by " +
                                   "`${leaseResult.owner?.toLogString() ?: "another daemon"}`.")
+                          if (leaseResult.owner?.instanceId != daemonInstanceId) {
+                            terminateStaleDaemon(
+                                "Daemon `$daemonInstanceId` lost restart race to " +
+                                    "`${leaseResult.owner?.toLogString() ?: "another daemon"}`.")
+                          }
                         }
-                      }
-                      FileSystem.ReinjectionLeaseStatus.NOT_OWNER -> {
-                        terminateStaleDaemon(
-                            "Stale daemon `$daemonInstanceId` ignored system_server death. " +
-                                "Active owner=`${leaseResult.owner?.toLogString() ?: "unknown"}`.")
-                      }
-                      FileSystem.ReinjectionLeaseStatus.ACQUIRED -> {
-                        val lease = leaseResult.lease ?: return
-                        Log.w(
-                            TAG,
-                            "System Server died! Daemon `$daemonInstanceId` acquired reinjection " +
-                                "lease (round=${lease.round}); clearing caches and re-injecting...")
-                        try {
-                          withRootIdentity {
-                            clearSystemCaches()
-                            // KernelSU/zygote soft reboot keeps this daemon alive while Android
-                            // services stop/start; keep the wrapper socket and refresh mounts.
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                              Dex2OatServer.refreshMount()
-                            }
-                            if (startedAfterSystemServer) {
-                              SystemServerService.unregisterProxyService()
-                            }
-                            // The replacement system_server specializes as a cold start.
-                            startedAfterSystemServer = false
-                            SystemServerService.prepareForSystemServerRestart(
-                                proxyServiceName, daemonInstanceId, lease.round)
-                            ManagerService.invalidateForSystemServerRestart()
-                          }
-                          val posted =
-                              Handler(Looper.getMainLooper()).post {
-                                sendToBridge(binder, true, lease)
+                        FileSystem.ReinjectionLeaseStatus.NOT_OWNER -> {
+                          terminateStaleDaemon(
+                              "Stale daemon `$daemonInstanceId` ignored system_server death. " +
+                                  "Active owner=`${leaseResult.owner?.toLogString() ?: "unknown"}`.")
+                        }
+                        FileSystem.ReinjectionLeaseStatus.ACQUIRED -> {
+                          val lease = leaseResult.lease ?: return
+                          Log.w(
+                              TAG,
+                              "System Server died! Daemon `$daemonInstanceId` acquired reinjection " +
+                                  "lease (round=${lease.round}); clearing caches and re-injecting...")
+                          try {
+                            withRootIdentity {
+                              clearSystemCaches()
+                              // KernelSU/zygote soft reboot keeps this daemon alive while Android
+                              // services stop/start; keep the wrapper socket and refresh mounts.
+                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                Dex2OatServer.refreshMount()
                               }
-                          if (!posted) {
-                            Log.e(
-                                TAG,
-                                "Failed to post reinjection round=${lease.round} to main thread.")
+                              if (startedAfterSystemServer) {
+                                SystemServerService.unregisterProxyService()
+                              }
+                              // The replacement system_server specializes as a cold start.
+                              startedAfterSystemServer = false
+                              SystemServerService.prepareForSystemServerRestart(
+                                  proxyServiceName, daemonInstanceId, lease.round)
+                              ManagerService.invalidateForSystemServerRestart()
+                            }
+                            val posted =
+                                Handler(Looper.getMainLooper()).post {
+                                  sendToBridge(binder, true, lease)
+                                }
+                            if (!posted) {
+                              Log.e(
+                                  TAG,
+                                  "Failed to post reinjection round=${lease.round} to main thread.")
+                              lease.close()
+                            }
+                          } catch (t: Throwable) {
                             lease.close()
+                            throw t
                           }
-                        } catch (t: Throwable) {
-                          lease.close()
-                          throw t
                         }
                       }
                     }
                   }
-                }
-            bridgeBinder.set(bridgeService)
-            try {
-              bridgeService.linkToDeath(deathRecipient, 0)
-            } catch (e: RemoteException) {
-              bridgeBinder.compareAndSet(bridgeService, null)
-              throw e
+              bridgeBinder.set(candidate)
+              try {
+                candidate.linkToDeath(deathRecipient, 0)
+                activeBridge = candidate
+                break
+              } catch (e: RemoteException) {
+                bridgeBinder.compareAndSet(candidate, null)
+                Log.w(
+                    TAG,
+                    "`$bridgeServiceName` died before linkToDeath completed; retrying in 1s...",
+                    e)
+                Thread.sleep(1000)
+              }
             }
+            bridgeService = activeBridge
 
             // Try sending the Binder payload (up to 3 times)
             var success = false

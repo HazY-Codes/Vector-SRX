@@ -110,6 +110,8 @@ object ModuleDetection {
                                         .readLines()
                                         .map { it.trim() }
                                         .filter { it.isNotEmpty() }
+                                        .map { if (it == "android") "system" else it }
+                                        .distinct()
                                 } ?: emptyList()
 
                             // A module that fixes its scope and then names nothing has fixed it at

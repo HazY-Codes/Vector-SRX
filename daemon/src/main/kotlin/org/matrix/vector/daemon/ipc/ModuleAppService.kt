@@ -525,7 +525,8 @@ class ModuleAppService(private val loadedModule: LoadedModule) : IXposedService.
     // A module that fixed its own scope in module.prop does not get to ask for more of it at
     // runtime. Prompting the user here would make "fixed" mean nothing.
     ConfigCache.staticScopeOf(loadedModule.packageName)?.let { claimed ->
-      val beyond = requested.filterNot { claimed.contains(it) }
+      val beyond =
+          requested.filterNot { claimed.contains(ModuleDatabase.normalizeScopePackage(it)) }
       if (beyond.isNotEmpty()) {
         callback.onScopeRequestFailed(
             "This module declares a static scope, so ${beyond.joinToString()} cannot be added")

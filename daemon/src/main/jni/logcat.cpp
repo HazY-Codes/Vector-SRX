@@ -103,15 +103,21 @@ size_t Logcat::FastWrite(const AndroidLogEntry& entry, int fd) {
 
     // Format fixed-width metadata
     size_t t_len = strftime(time_buf, sizeof(time_buf), "%Y-%m-%dT%H:%M:%S", &tm_info);
+    char prio_char =
+        (entry.priority >= 0 && static_cast<size_t>(entry.priority) < kLogChar.size())
+            ? kLogChar[entry.priority]
+            : '?';
     int m_len = snprintf(meta_buf, sizeof(meta_buf), ".%03ld %8d:%6d:%6d %c/%-15.*s ] ",
-                         entry.tv_nsec / 1000000, entry.uid, entry.pid, entry.tid,
-                         kLogChar[entry.priority], (int)entry.tagLen, entry.tag);
+                         entry.tv_nsec / 1000000, entry.uid, entry.pid, entry.tid, prio_char,
+                         (int)entry.tagLen, entry.tag);
+    size_t meta_len =
+        (m_len <= 0) ? 0 : std::min(static_cast<size_t>(m_len), sizeof(meta_buf) - 1);
 
     // Ensure line has a trailing newline
     bool add_nl = (entry.messageLen == 0 || entry.message[entry.messageLen - 1] != '\n');
     struct iovec iov[5] = {{(void*)"[ ", 2},
                            {time_buf, t_len},
-                           {meta_buf, (size_t)m_len},
+                           {meta_buf, meta_len},
                            {(void*)entry.message, entry.messageLen},
                            {(void*)"\n", add_nl ? 1U : 0U}};
 
@@ -133,7 +139,7 @@ void Logcat::RefreshFd(bool is_verbose) {
 
     if (fd_obj >= 0) {
         int len = snprintf(buf, sizeof(buf), "-----part %zu end----\n", part);
-        write(fd_obj, buf, len);
+        if (len > 0) write(fd_obj, buf, std::min(static_cast<size_t>(len), sizeof(buf) - 1));
     }
 
     // Call Kotlin refreshFd(boolean) to get a new detatched FD
@@ -147,7 +153,7 @@ void Logcat::RefreshFd(bool is_verbose) {
 
     if (fd_obj >= 0) {
         int len = snprintf(buf, sizeof(buf), "----part %zu start----\n", part);
-        write(fd_obj, buf, len);
+        if (len > 0) write(fd_obj, buf, std::min(static_cast<size_t>(len), sizeof(buf) - 1));
     }
 }
 

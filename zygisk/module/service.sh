@@ -3,9 +3,9 @@
 MODDIR="${0%/*}"
 cd "$MODDIR" || exit 1
 
-# KernelSU replays service.sh after an emulated soft reboot. Clean up any old
+# KernelSU and APatch replay service.sh after an emulated soft reboot. Clean up any old
 # surviving daemon and stale compiler mounts before launching the replacement.
-if [ "$KSU" = true ]; then
+if [ "$KSU" = true ] || [ "$APATCH" = true ]; then
   sh "$MODDIR/emulated-soft-reboot.sh"
 fi
 
@@ -15,7 +15,7 @@ fi
 # ROMs) and causes a system_server PMS boot loop across soft reboots.
 if unshare -m true 2>/dev/null; then
   unshare -m /system/bin/sh -c '
-      if mount -o rslave none / 2>/dev/null; then
+      if mount --make-rslave / 2>/dev/null || mount -o rslave none / 2>/dev/null; then
         VECTOR_SHADOW_OK=1 exec "$0" "$@"
       else
         echo "vector: mount namespace stays shared; daemon starts without resource-cache shadow" >&2

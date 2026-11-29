@@ -52,7 +52,7 @@ Vector-SRX retains the standard module ID (`id=zygisk_vector`) so it installs cl
 
 1. Download the latest `Vector-SRX-v*-Release.zip` (or `-Debug.zip` for troubleshooting) from [Releases](https://github.com/HazY-Codes/Vector-SRX/releases).
 2. Flash the module in your root manager (KernelSU / Magisk / APatch). Because the module ID remains `zygisk_vector`, it upgrades cleanly in-place over Vector or Vector-SR.
-3. Reboot (or soft-reboot under supported KernelSU setups) and open **Vector-SRX** from the status notification,root manager Action button, or dialer code `*#*#832867#*#*`.
+3. Reboot (or soft-reboot under supported KernelSU setups) and open **Vector-SRX** from the status notification, root manager Action button, or dialer code `*#*#832867#*#*`.
 
 ---
 

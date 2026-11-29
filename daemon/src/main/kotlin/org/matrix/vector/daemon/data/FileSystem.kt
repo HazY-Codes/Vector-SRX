@@ -382,7 +382,10 @@ object FileSystem {
               val claimed =
                   zip.getEntry("META-INF/xposed/scope.list")?.let { entry ->
                     zip.getInputStream(entry).bufferedReader().useLines { lines ->
-                      lines.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                      lines
+                          .map { ModuleDatabase.normalizeScopePackage(it.trim()) }
+                          .filter { it.isNotEmpty() }
+                          .toSet()
                     }
                   } ?: emptySet()
               // A module that fixes its scope and then names nothing has fixed it at "no apps at

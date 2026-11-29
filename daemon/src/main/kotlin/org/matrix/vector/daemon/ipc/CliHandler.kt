@@ -108,7 +108,11 @@ object CliHandler {
     // put new ones in. Checked here as well as in the database so the answer names the packages.
     fun rejectBeyondStaticScope(apps: List<String>) {
       val claimed = ConfigCache.staticScopeOf(modulePkg) ?: return
-      val beyond = apps.map { it.substringBefore('/') }.filterNot { claimed.contains(it) }
+      val beyond =
+          apps
+              .map { ModuleDatabase.normalizeScopePackage(it.substringBefore('/')) }
+              .distinct()
+              .filterNot { claimed.contains(it) }
       if (beyond.isNotEmpty()) {
         throw IllegalArgumentException(
             "$modulePkg fixes its scope in module.prop, so ${beyond.joinToString()} cannot be " +
@@ -130,8 +134,10 @@ object CliHandler {
 
         apps.forEach { appStr ->
           val parts = appStr.split("/")
-          val pkg = parts[0]
-          val user = parts.getOrNull(1)?.toIntOrNull() ?: 0
+          val pkg = ModuleDatabase.normalizeScopePackage(parts[0])
+          val user =
+              if (pkg == ModuleDatabase.SYSTEM_FRAMEWORK_PACKAGE) 0
+              else parts.getOrNull(1)?.toIntOrNull() ?: 0
           if (scope.none { it.packageName == pkg && it.userId == user }) {
             scope.add(
                 ScopeEntry().apply {
@@ -150,8 +156,10 @@ object CliHandler {
         val scope = mutableListOf<ScopeEntry>()
         apps.forEach { appStr ->
           val parts = appStr.split("/")
-          val pkg = parts[0]
-          val user = parts.getOrNull(1)?.toIntOrNull() ?: 0
+          val pkg = ModuleDatabase.normalizeScopePackage(parts[0])
+          val user =
+              if (pkg == ModuleDatabase.SYSTEM_FRAMEWORK_PACKAGE) 0
+              else parts.getOrNull(1)?.toIntOrNull() ?: 0
           scope.add(
               ScopeEntry().apply {
                 packageName = pkg
