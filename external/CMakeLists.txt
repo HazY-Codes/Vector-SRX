@@ -35,4 +35,7 @@ target_compile_options(lsplant_static PUBLIC -Wno-gnu-anonymous-struct
 	# Upstream parallel_hashmap (phmap) references std::allocator::is_always_equal, which is
 	# deprecated in C++23 under NDK r30 and produces thousands of lines of template backtraces.
 	-Wno-deprecated-declarations)
+if(TARGET dex_builder_static)
+	target_compile_options(dex_builder_static PRIVATE -Wno-deprecated-declarations)
+endif()
 target_compile_definitions(fmt-header-only INTERFACE FMT_USE_LOCALE=0 FMT_USE_FLOAT=0 FMT_USE_DOUBLE=0 FMT_USE_LONG_DOUBLE=0 FMT_USE_BITINT=0)

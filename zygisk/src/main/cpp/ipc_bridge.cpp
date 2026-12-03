@@ -5,6 +5,8 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
+#include <cstring>
 #include <string_view>
 #include <thread>
 
@@ -285,7 +287,7 @@ lsplant::ScopedLocalRef<jobject> IPCBridge::RequestAppBinder(JNIEnv *env, jstrin
     lsplant::ScopedLocalRef<jobject> result_binder = {env, nullptr};
     if (success) {
         // Read the reply. CRITICAL: must call readException first.
-        lsplant::JNI_CallVoidMethod(env, parcels.reply.get(), read_exception_method_);
+        env->CallVoidMethod(parcels.reply.get(), read_exception_method_);
         if (env->ExceptionCheck()) {
             LOGW("Remote exception received while requesting app binder.");
             env->ExceptionClear();
@@ -326,35 +328,57 @@ lsplant::ScopedLocalRef<jobject> IPCBridge::RequestSystemServerBinder(
         return {env, nullptr};
     }
 
+    const std::string fallbackServiceName =
+        (bridgeServiceName == "serial") ? "serial_vector" : "serial";
     auto service_name = lsplant::ScopedLocalRef(env, env->NewStringUTF(bridgeServiceName.data()));
-    lsplant::ScopedLocalRef<jobject> binder = {env, nullptr};
+    auto fallback_service_name =
+        lsplant::ScopedLocalRef(env, env->NewStringUTF(fallbackServiceName.data()));
 
     // The daemon process and system_server specialization run in parallel.
     // On slower devices, service registration can take longer during soft restart.
     // Wait for a successful Vector handshake, not merely a service with the expected name.
-    constexpr int retry_interval_seconds = 1;
-    constexpr int max_retry = 20;
-    for (int i = 0; i < max_retry; ++i) {
-        binder = lsplant::JNI_CallStaticObjectMethod(env, service_manager_class_,
-                                                     get_service_method_, service_name.get());
+    constexpr int retry_interval_ms = 250;
+    constexpr int max_retry = 40;
+    auto try_service = [&](jstring name, const char *label,
+                           int attempt) -> lsplant::ScopedLocalRef<jobject> {
+        if (!name) return {env, nullptr};
+        auto binder = lsplant::JNI_CallStaticObjectMethod(env, service_manager_class_,
+                                                          get_service_method_, name);
         if (env->ExceptionCheck()) {
             env->ExceptionClear();
-        } else if (binder) {
+            return {env, nullptr};
+        }
+        if (binder) {
             auto framework = RequestManagerBinderFromSystemServer(env, binder.get());
             if (framework) {
-                LOGI("Got system server framework via {} on attempt {}.", bridgeServiceName.data(), i + 1);
+                LOGI("Got system server framework via {} on attempt {}.", label, attempt);
                 return framework;
             }
         }
+        return {env, nullptr};
+    };
+
+    for (int i = 0; i < max_retry; ++i) {
+        if (auto framework = try_service(service_name.get(), bridgeServiceName.c_str(), i + 1)) {
+            return framework;
+        }
+        if (auto framework =
+                try_service(fallback_service_name.get(), fallbackServiceName.c_str(), i + 1)) {
+            return framework;
+        }
         if (i + 1 < max_retry) {
-            LOGW("Failed to get system server binder via {}, will retry in {} second...",
-                 bridgeServiceName.data(), retry_interval_seconds);
-            std::this_thread::sleep_for(std::chrono::seconds(retry_interval_seconds));
+            if ((i + 1) % 4 == 0) {
+                LOGW("Failed to get system server binder via {} or {}, retrying...",
+                     bridgeServiceName.data(), fallbackServiceName.data());
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(retry_interval_ms));
         }
     }
 
-    LOGE("Failed to get system server binder after {} attempts (~{} seconds). Aborting.", max_retry,
-         max_retry * retry_interval_seconds);
+    LOGE("Failed to get system server binder via {} or {} after {} attempts (~{} seconds). "
+         "Aborting.",
+         bridgeServiceName.data(), fallbackServiceName.data(), max_retry,
+         (max_retry * retry_interval_ms) / 1000);
     return {env, nullptr};
 }
 
@@ -383,7 +407,7 @@ lsplant::ScopedLocalRef<jobject> IPCBridge::RequestManagerBinderFromSystemServer
         return result_binder;
     }
     if (success) {
-        lsplant::JNI_CallVoidMethod(env, parcels.reply.get(), read_exception_method_);
+        env->CallVoidMethod(parcels.reply.get(), read_exception_method_);
         if (env->ExceptionCheck()) {
             LOGW("Remote exception while getting manager binder from system_server.");
             env->ExceptionClear();
@@ -414,7 +438,7 @@ std::tuple<int, size_t> IPCBridge::FetchFrameworkDex(JNIEnv *env, jobject binder
         return {-1, 0};
     }
 
-    lsplant::JNI_CallVoidMethod(env, parcels.reply.get(), read_exception_method_);
+    env->CallVoidMethod(parcels.reply.get(), read_exception_method_);
     if (env->ExceptionCheck()) {
         LOGE("Remote exception received while fetching DEX.");
         env->ExceptionClear();
@@ -452,7 +476,7 @@ std::map<std::string, std::string> IPCBridge::FetchObfuscationMap(JNIEnv *env, j
         return result_map;
     }
 
-    lsplant::JNI_CallVoidMethod(env, parcels.reply.get(), read_exception_method_);
+    env->CallVoidMethod(parcels.reply.get(), read_exception_method_);
     if (env->ExceptionCheck()) {
         LOGE("Remote exception received while fetching obfuscation map.");
         env->ExceptionClear();
@@ -502,7 +526,7 @@ bool IPCBridge::ShouldInvalidateArtInlineHooks(JNIEnv *env, jobject binder) {
         return false;
     }
 
-    lsplant::JNI_CallVoidMethod(env, parcels.reply.get(), read_exception_method_);
+    env->CallVoidMethod(parcels.reply.get(), read_exception_method_);
     if (env->ExceptionCheck()) {
         LOGW("Remote exception while querying ART inline hook invalidation policy.");
         env->ExceptionClear();

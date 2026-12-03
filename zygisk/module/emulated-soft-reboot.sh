@@ -3,7 +3,11 @@
 # KernelSU calls emulated-soft-reboot.sh before stop/post-fs-data/start/service.
 # post-fs-data.sh and service.sh also invoke this script idempotently to cover
 # upgrades from older builds that lacked the pre-stop hook.
-[ "$KSU" = true ] || [ "$APATCH" = true ] || [ "$1" = "--force" ] || exit 0
+[ "$KSU" = true ] || [ "$APATCH" = true ] || [ "$1" = "--force" ] || [ "$1" = "--mounts-only" ] || exit 0
+MOUNTS_ONLY=0
+if [ "$1" = "--mounts-only" ]; then
+    MOUNTS_ONLY=1
+fi
 case "$0" in
     */*) moddir_arg="${0%/*}" ;;
     *) moddir_arg="." ;;
@@ -22,13 +26,16 @@ daemon_identity() (
     case "$pid" in ''|*[!0-9]*) return 1 ;; esac
     [ "$pid" -gt 1 ] || return 1
     [ "$pid" -ne "$$" ] || return 1
-    cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null) || return 1
-    case "$cwd" in "$MODDIR"|"$MODDIR (deleted)") ;; *) return 1 ;; esac
     executable=$(readlink "/proc/$pid/exe" 2>/dev/null) || return 1
     case "$executable" in */app_process|*/app_process32|*/app_process64) ;; *) return 1 ;; esac
     cmdline=$(tr '\000' ' ' 2>/dev/null < "/proc/$pid/cmdline") || return 1
     case "$cmdline" in
-        vectord*|*/vectord*|lspd*|*/lspd*|*org.matrix.vector.daemon.VectorDaemon*) return 0 ;;
+        vectord*|*org.matrix.vector.daemon.VectorDaemon*) return 0 ;;
+    esac
+    cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null) || return 1
+    case "$cwd" in "$MODDIR"|"$MODDIR (deleted)") ;; *) return 1 ;; esac
+    case "$cmdline" in
+        */vectord*|lspd*|*/lspd*) return 0 ;;
         *) return 1 ;;
     esac
 )
@@ -44,17 +51,37 @@ process_start() (
 )
 
 daemon_candidates() {
-    ls -ld /proc/[0-9]*/cwd 2>/dev/null | awk -v dir="$MODDIR" '
-        index($0, " -> ") {
-            split($0, sides, " -> ")
-            if (sides[2] != dir && sides[2] != dir " (deleted)") next
-            n = split(sides[1], fields, /[[:space:]]+/)
-            split(fields[n], path, "/")
-            if (path[2] == "proc" && path[3] ~ /^[0-9]+$/) print path[3]
-        }'
+    {
+        ls -ld /proc/[0-9]*/cwd 2>/dev/null | awk -v dir="$MODDIR" '
+            index($0, " -> ") {
+                split($0, sides, " -> ")
+                if (sides[2] != dir && sides[2] != dir " (deleted)") next
+                n = split(sides[1], fields, /[[:space:]]+/)
+                split(fields[n], path, "/")
+                if (path[2] == "proc" && path[3] ~ /^[0-9]+$/) print path[3]
+            }'
+        for cmd_file in /proc/[0-9]*/cmdline; do
+            [ -r "$cmd_file" ] || continue
+            pid=${cmd_file#/proc/}
+            pid=${pid%/cmdline}
+            if IFS= read -r comm < "/proc/$pid/comm" 2>/dev/null; then
+                case "$comm" in
+                    vectord*|lspd*|app_process*|main|VectorDaemon*|org.matrix.vec*) ;;
+                    *) continue ;;
+                esac
+            fi
+            cmdline=$(tr '\000' ' ' < "$cmd_file" 2>/dev/null) || continue
+            case "$cmdline" in
+                vectord*|*/vectord*|*org.matrix.vector.daemon.VectorDaemon*)
+                    printf '%s\n' "$pid"
+                    ;;
+            esac
+        done
+    } | awk '!seen[$0]++'
 }
 
 stop_daemons() {
+    [ "$MOUNTS_ONLY" -eq 1 ] && return 0
     candidates=$(daemon_candidates) || return 1
     for pid in $candidates; do
         start=$(process_start "$pid" 2>/dev/null) || continue
@@ -67,7 +94,7 @@ stop_daemons() {
         while [ "$(process_start "$pid" 2>/dev/null)" = "$start" ]; do
             IFS= read -r record < "/proc/$pid/stat" || break
             case "${record##*) }" in Z\ *|X\ *) break ;; esac
-            [ "$tries" -lt 20 ] || return 1
+            [ "$tries" -lt 60 ] || return 1
             sleep 0.05
             tries=$((tries + 1))
         done
@@ -130,6 +157,17 @@ if [ -n "$init_ns" ] && [ "$init_ns" = "$self_ns" ]; then
         $5 == "/data/resource-cache" && ($4 == dir || $4 == rel || / - tmpfs /) { found = 1; exit }
         END { exit !found }' /proc/self/mountinfo 2>/dev/null; then
         umount /data/resource-cache 2>/dev/null || umount -l /data/resource-cache 2>/dev/null || true
+    fi
+elif [ -n "$init_ns" ] && [ -n "$self_ns" ] && [ "$init_ns" != "$self_ns" ] && [ "$VECTOR_NSENTERED" != "1" ]; then
+    if command -v nsenter >/dev/null 2>&1 && nsenter -t 1 -m -- true 2>/dev/null; then
+        VECTOR_NSENTERED=1 nsenter -t 1 -m -- /system/bin/sh "$MODDIR/emulated-soft-reboot.sh" --mounts-only
+    else
+        for bb in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do
+            if [ -x "$bb" ] && "$bb" nsenter -t 1 -m -- true 2>/dev/null; then
+                VECTOR_NSENTERED=1 "$bb" nsenter -t 1 -m -- /system/bin/sh "$MODDIR/emulated-soft-reboot.sh" --mounts-only
+                break
+            fi
+        done
     fi
 fi
 

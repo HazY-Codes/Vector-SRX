@@ -262,7 +262,10 @@ def main():
     if not jdk or not sdk.exists():
         raise RuntimeError('JDK and Android SDK are required')
 
-    android_jar = sorted((sdk / 'platforms').glob('android-*/android.jar'))[-1]
+    android_jar = sorted(
+        (sdk / 'platforms').glob('android-*/android.jar'),
+        key=lambda p: int(p.parent.name.split('-', 1)[1]) if p.parent.name.split('-', 1)[1].isdigit() else 0,
+    )[-1]
     stub_src = out / 'stubs'
     classes = out / 'classes'
     classes.mkdir(parents=True, exist_ok=True)

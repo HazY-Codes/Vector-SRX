@@ -119,8 +119,8 @@ if [ "$API" -ge 29 ]; then
 
     ui_print "- Patching binaries for anti-detection"
     DEV_PATH=$(tr -dc 'a-z0-9' </dev/urandom | head -c 32)
+    printf '%s' "$DEV_PATH" > "$MODPATH/dex2oat.token"
     # Patch only if the file successfully exists
-    [ -f "$MODPATH/daemon.apk" ] && sed -i "s/5291374ceda0aef7c5d86cd2a4f6a3ac/$DEV_PATH/g" "$MODPATH/daemon.apk"
     [ -f "$MODPATH/bin/dex2oat32" ] && sed -i "s/5291374ceda0aef7c5d86cd2a4f6a3ac/$DEV_PATH/" "$MODPATH/bin/dex2oat32"
     [ -f "$MODPATH/bin/dex2oat64" ] && sed -i "s/5291374ceda0aef7c5d86cd2a4f6a3ac/$DEV_PATH/" "$MODPATH/bin/dex2oat64"
 else
@@ -131,10 +131,14 @@ ui_print "- Setting permissions"
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 [ -d "$MODPATH/bin" ] && set_perm_recursive "$MODPATH/bin" 0 2000 0755 0755 u:object_r:xposed_file:s0
 
+[ -f "$MODPATH/dex2oat.token" ] && set_perm "$MODPATH/dex2oat.token" 0 0 0600
 set_perm "$MODPATH/daemon" 0 0 0744
 set_perm "$MODPATH/cli" 0 0 0744
-set_perm "$MODPATH/post-fs-data.sh" 0 0 0744
-set_perm "$MODPATH/emulated-soft-reboot.sh" 0 0 0744
+set_perm "$MODPATH/service.sh" 0 0 0755
+set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
+set_perm "$MODPATH/emulated-soft-reboot.sh" 0 0 0755
+set_perm "$MODPATH/action.sh" 0 0 0755
+set_perm "$MODPATH/uninstall.sh" 0 0 0755
 
 if [ "$(grep_prop ro.maple.enable)" = "1" ]; then
     ui_print "- Add ro.maple.enable=0"

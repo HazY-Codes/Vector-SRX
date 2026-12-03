@@ -36,9 +36,9 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
-import org.matrix.vector.ipc.ModuleCode
 import org.matrix.vector.daemon.BuildConfig
 import org.matrix.vector.daemon.utils.ObfuscationManager
+import org.matrix.vector.ipc.ModuleCode
 
 private const val TAG = "VectorFileSystem"
 private const val PRIVATE_FILE_MODE = 0x180 // 0600
@@ -96,6 +96,8 @@ object FileSystem {
   private val reinjectionOwnerPath: Path = basePath.resolve("vector_reinjection_owner")
   private val reinjectionOwnerLockPath: Path = basePath.resolve("vector_reinjection_owner.lock")
   private val reinjectionRestartLockPath: Path = basePath.resolve("vector_reinjection_restart.lock")
+  private val reinjectionMetadataMutex = Any()
+  private val reinjectionRestartMutex = Any()
   private val reinjectionRound = AtomicLong(0)
 
   data class ReinjectionOwner(val instanceId: String, val pid: Int, val claimedAtMillis: Long) {
@@ -240,6 +242,10 @@ object FileSystem {
                   })
           true
         }
+        .onFailure { e ->
+          Log.e(TAG, "Failed to open or lock $lockPath", e)
+          System.err.println("FileSystem.tryLock failed: $e")
+        }
         .getOrDefault(false)
   }
 
@@ -252,52 +258,60 @@ object FileSystem {
   }
 
   fun tryAcquireReinjectionLease(instanceId: String): ReinjectionLeaseResult {
-    return withRootFileAccess {
-      preparePrivateFile(reinjectionRestartLockPath)
-      val channel =
-          runCatching {
-                FileChannel.open(
-                    reinjectionRestartLockPath,
-                    setOf(StandardOpenOption.CREATE, StandardOpenOption.WRITE))
-              }
-              .onFailure { Log.e(TAG, "Failed to open reinjection restart lock", it) }
-              .getOrNull()
-              ?: return@withRootFileAccess ReinjectionLeaseResult(
-                  ReinjectionLeaseStatus.BUSY, readActiveReinjectionOwner())
+    return synchronized(reinjectionRestartMutex) {
+      withRootFileAccess {
+        preparePrivateFile(reinjectionRestartLockPath)
+        val channel =
+            runCatching {
+                  FileChannel.open(
+                      reinjectionRestartLockPath,
+                      setOf(StandardOpenOption.CREATE, StandardOpenOption.WRITE))
+                }
+                .onFailure { Log.e(TAG, "Failed to open reinjection restart lock", it) }
+                .getOrNull()
+                ?: return@withRootFileAccess ReinjectionLeaseResult(
+                    ReinjectionLeaseStatus.BUSY, readActiveReinjectionOwner())
 
-      val lock =
-          try {
-            channel.tryLock()
-          } catch (_: OverlappingFileLockException) {
-            null
-          } catch (t: Throwable) {
-            Log.w(TAG, "Failed to acquire reinjection restart lock", t)
-            null
+        val lock =
+            try {
+              channel.tryLock()
+            } catch (_: OverlappingFileLockException) {
+              null
+            } catch (t: Throwable) {
+              Log.w(TAG, "Failed to acquire reinjection restart lock", t)
+              null
+            }
+
+        if (lock == null) {
+          runCatching { channel.close() }
+          return@withRootFileAccess ReinjectionLeaseResult(
+              ReinjectionLeaseStatus.BUSY, readActiveReinjectionOwner())
+        }
+
+        try {
+          lateinit var currentOwnerState: ReinjectionOwnerState
+          withReinjectionMetadataLock {
+            currentOwnerState = ensureActiveReinjectionOwnerLocked(instanceId)
           }
 
-      if (lock == null) {
-        runCatching { channel.close() }
-        return@withRootFileAccess ReinjectionLeaseResult(
-            ReinjectionLeaseStatus.BUSY, readActiveReinjectionOwner())
-      }
+          if (!currentOwnerState.isOwner) {
+            runCatching { lock.release() }
+            runCatching { channel.close() }
+            return@withRootFileAccess ReinjectionLeaseResult(
+                ReinjectionLeaseStatus.NOT_OWNER, currentOwnerState.owner)
+          }
 
-      lateinit var currentOwnerState: ReinjectionOwnerState
-      withReinjectionMetadataLock {
-        currentOwnerState = ensureActiveReinjectionOwnerLocked(instanceId)
+          val round = reinjectionRound.incrementAndGet()
+          ReinjectionLeaseResult(
+              ReinjectionLeaseStatus.ACQUIRED,
+              currentOwnerState.owner,
+              ReinjectionLease(round, channel, lock))
+        } catch (t: Throwable) {
+          runCatching { lock.release() }
+          runCatching { channel.close() }
+          throw t
+        }
       }
-
-      if (!currentOwnerState.isOwner) {
-        runCatching { lock.release() }
-        runCatching { channel.close() }
-        return@withRootFileAccess ReinjectionLeaseResult(
-            ReinjectionLeaseStatus.NOT_OWNER, currentOwnerState.owner)
-      }
-
-      val round = reinjectionRound.incrementAndGet()
-      ReinjectionLeaseResult(
-          ReinjectionLeaseStatus.ACQUIRED,
-          currentOwnerState.owner,
-          ReinjectionLease(round, channel, lock))
     }
   }
 
@@ -821,7 +835,9 @@ object FileSystem {
     return runCatching {
           logDirPath
               .toFile()
-              .listFiles { file -> file.isFile && file.name.startsWith(prefix) && file.name.endsWith(".log") }
+              .listFiles { file ->
+                file.isFile && file.name.startsWith(prefix) && file.name.endsWith(".log")
+              }
               ?.map { it.name }
               // The names carry an ISO-8601 timestamp, so lexicographic order is chronological.
               ?.sorted()
@@ -862,17 +878,19 @@ object FileSystem {
   }
 
   private inline fun <T> withReinjectionMetadataLock(block: () -> T): T {
-    preparePrivateFile(reinjectionOwnerLockPath)
-    val channel =
-        FileChannel.open(
-            reinjectionOwnerLockPath,
-            setOf(StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE))
-    channel.use { lockedChannel ->
-      val lock = lockedChannel.lock()
-      try {
-        return block()
-      } finally {
-        runCatching { lock.release() }
+    return synchronized(reinjectionMetadataMutex) {
+      preparePrivateFile(reinjectionOwnerLockPath)
+      val channel =
+          FileChannel.open(
+              reinjectionOwnerLockPath,
+              setOf(StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE))
+      channel.use { lockedChannel ->
+        val lock = lockedChannel.lock()
+        try {
+          block()
+        } finally {
+          runCatching { lock.release() }
+        }
       }
     }
   }
@@ -979,10 +997,11 @@ object FileSystem {
               String(Files.readAllBytes(cmdlinePath))
                   .trimEnd('\u0000')
                   .replace('\u0000', ' ')
-          cmdline == "vectord" ||
-              cmdline.endsWith("/vectord") ||
-              cmdline == "lspd" ||
-              cmdline.endsWith("/lspd") ||
+          val argv0 = cmdline.substringBefore(' ')
+          argv0 == "vectord" ||
+              argv0.endsWith("/vectord") ||
+              argv0 == "lspd" ||
+              argv0.endsWith("/lspd") ||
               cmdline.contains("org.matrix.vector.daemon.VectorDaemon")
         }
         .getOrDefault(false)

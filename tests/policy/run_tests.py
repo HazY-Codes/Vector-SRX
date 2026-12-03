@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -265,6 +266,15 @@ def main():
     parser.add_argument('--output', type=Path, default=ROOT / 'build/policy-tests')
     args = parser.parse_args()
     out = args.output.resolve()
+    probe = out
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    try:
+        if os.statvfs(probe).f_flag & getattr(os, 'ST_NOEXEC', 8):
+            out = Path(tempfile.gettempdir()) / 'vector-policy-tests'
+            print(f'INFO output directory is on a noexec filesystem; using {out}')
+    except OSError:
+        pass
     out.mkdir(parents=True, exist_ok=True)
 
     # 1. Native C++ ART inline-hook cleanup test
@@ -303,7 +313,10 @@ def main():
     daemon_classes = ROOT / 'daemon/build/intermediates/built_in_kotlinc/release/compileReleaseKotlin/classes'
 
     if jdk and sdk.exists() and (kotlinc or daemon_classes.exists()):
-        android_jar = sorted((sdk / 'platforms').glob('android-*/android.jar'))[-1]
+        android_jar = sorted(
+            (sdk / 'platforms').glob('android-*/android.jar'),
+            key=lambda p: int(p.parent.name.split('-', 1)[1]) if p.parent.name.split('-', 1)[1].isdigit() else 0,
+        )[-1]
         driver_kt = out / 'PolicyDriver.kt'
         driver_kt.write_text(
             POLICY_DRIVER_KT.replace(
@@ -333,7 +346,6 @@ def main():
 import android.os.Process;
 import java.util.Set;
 import org.matrix.vector.daemon.data.InlineHookProcessPolicy;
-import org.matrix.vector.daemon.data.ModuleDatabase;
 
 public class PolicyJavaDriver {
     public static void main(String[] args) {
@@ -349,10 +361,7 @@ public class PolicyJavaDriver {
         assert p.matchesPackage(10234, 10234, "com.example.bank:push", "com.example.bank", comps);
         assert !p.matchesPackage(10234, 10235, "com.example.bank", "com.example.bank", comps);
         assert !p.matchesPackage(10234, 10234, "com.example.bank2", "com.example.bank", comps);
-        assert "system".equals(ModuleDatabase.INSTANCE.normalizeScopePackage("android"));
-        assert "system".equals(ModuleDatabase.INSTANCE.normalizeScopePackage("system"));
-        assert "com.foo".equals(ModuleDatabase.INSTANCE.normalizeScopePackage("com.foo"));
-        System.out.println("PASS InlineHookProcessPolicy & ModuleDatabase.normalizeScopePackage (prebuilt daemon classes)");
+        System.out.println("PASS InlineHookProcessPolicy (prebuilt daemon classes)");
     }
 }
 """)

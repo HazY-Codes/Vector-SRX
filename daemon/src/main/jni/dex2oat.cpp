@@ -184,5 +184,34 @@ Java_org_matrix_vector_daemon_env_Dex2OatServer_setSockCreateContext(JNIEnv *env
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_matrix_vector_daemon_env_Dex2OatServer_getSockPath(JNIEnv *env, jobject) {
+    UniqueFd fd(open("dex2oat.token", O_RDONLY | O_CLOEXEC));
+    if (fd >= 0) {
+        char token[34] = {};
+        size_t total = 0;
+        while (total < 33) {
+            ssize_t n = read(fd, token + total, 33 - total);
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                total = 0;
+                break;
+            }
+            if (n == 0) break;
+            total += static_cast<size_t>(n);
+        }
+        if (total > 0) {
+            while (total > 0 && (token[total - 1] == '\n' || token[total - 1] == '\r')) {
+                --total;
+            }
+            token[total] = '\0';
+            bool valid = (total == 32);
+            for (size_t i = 0; valid && i < 32; ++i) {
+                const char c = token[i];
+                valid = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+            }
+            if (valid) {
+                return env->NewStringUTF(token);
+            }
+        }
+    }
     return env->NewStringUTF("5291374ceda0aef7c5d86cd2a4f6a3ac\0");
 }

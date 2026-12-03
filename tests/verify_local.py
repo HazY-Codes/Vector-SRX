@@ -136,6 +136,31 @@ def check_cmake_and_exports() -> bool:
     return ok
 
 
+def check_shell_and_packaging_guards() -> bool:
+    print('\n==> [Shell & Module Packaging Guards]')
+    ok = True
+
+    customize = (ROOT / 'zygisk/module/customize.sh').read_text()
+    if any('sed -i' in line and 'daemon.apk' in line for line in customize.splitlines()):
+        print('FAIL: zygisk/module/customize.sh must not binary-patch daemon.apk with sed -i')
+        ok = False
+    if 'dex2oat.token' not in customize:
+        print('FAIL: zygisk/module/customize.sh must write dex2oat.token')
+        ok = False
+
+    daemon_sh = (ROOT / 'zygisk/module/daemon').read_text()
+    if 'daemon_boot.log' not in daemon_sh:
+        print('FAIL: zygisk/module/daemon must log startup to daemon_boot.log')
+        ok = False
+    if any('app_process' in line and '>/dev/null 2>&1' in line for line in daemon_sh.splitlines()):
+        print('FAIL: zygisk/module/daemon blindly discards app_process stdout/stderr to /dev/null')
+        ok = False
+
+    if ok:
+        print('PASS [Shell & Module Packaging Guards]')
+    return ok
+
+
 def check_ci_status() -> bool:
     print('\n==> [GitHub Actions Core Workflow Status]')
     tok_proc = subprocess.run(
@@ -180,6 +205,7 @@ def main() -> int:
         check_submodules(),
         check_repo_hygiene(),
         check_cmake_and_exports(),
+        check_shell_and_packaging_guards(),
         run_step('Translations (manager)', [sys.executable, 'manager/tools/check_translations.py', 'manager/src/main/res']),
         run_step('Translations (daemon)', [sys.executable, 'manager/tools/check_translations.py', 'daemon/src/main/res']),
         run_step('Host Tests: logging (ASan/UBSan)', [sys.executable, 'tests/logging/run_tests.py']),

@@ -346,7 +346,13 @@ void VectorModule::postAppSpecialize(const zygisk::AppSpecializeArgs *args) {
     if (!binder) {
         // Usually because nothing has it in scope, but the daemon may also not be up yet or have
         // registered this process already. Only it knows which, and it logs the reason itself.
-        LOGD("Not injecting '{}': the daemon has no binder for it.", nice_name_str.get());
+        if (args->uid == kHostPackageUid) {
+            LOGW("Host process '{}' (uid={}) got no binder from system_server bridge; Vector "
+                 "daemon or system_server injection is not active.",
+                 nice_name_str.get(), args->uid);
+        } else {
+            LOGD("Not injecting '{}': the daemon has no binder for it.", nice_name_str.get());
+        }
         SetAllowUnload(true);
         return;
     }

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -183,6 +184,15 @@ def main():
     parser.add_argument('--output', type=Path, default=ROOT / 'build/logging-tests')
     args = parser.parse_args()
     out = args.output.resolve()
+    probe = out
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    try:
+        if os.statvfs(probe).f_flag & getattr(os, 'ST_NOEXEC', 8):
+            out = Path(tempfile.gettempdir()) / 'vector-logging-tests'
+            print(f'INFO output directory is on a noexec filesystem; using {out}')
+    except OSError:
+        pass
     out.mkdir(parents=True, exist_ok=True)
 
     cxx = os.environ.get('CXX') or shutil.which('clang++') or shutil.which('g++') or shutil.which('c++')

@@ -36,14 +36,28 @@ if [ "$VECTOR_SHADOW_OK" = "1" ]; then
   emptyDir="$dir/.resource-cache"
   rm -rf "$emptyDir"
   mkdir -p "$emptyDir"
-  mount -o bind "$emptyDir" /data/resource-cache
+  have_pid1_mi=0
+  pid1_rc_before=""
+  if [ -r /proc/1/mountinfo ]; then
+    have_pid1_mi=1
+    pid1_rc_before=$(awk '$5 == "/data/resource-cache" { count++ } END { print count + 0 }' /proc/1/mountinfo 2>/dev/null)
+  fi
+  if mount -o bind "$emptyDir" /data/resource-cache; then
+    if [ "$have_pid1_mi" -eq 1 ] && [ -r /proc/1/mountinfo ]; then
+      pid1_rc_after=$(awk '$5 == "/data/resource-cache" { count++ } END { print count + 0 }' /proc/1/mountinfo 2>/dev/null)
+      if [ "$pid1_rc_after" != "$pid1_rc_before" ]; then
+        umount -l /data/resource-cache 2>/dev/null || true
+        command -v log >/dev/null 2>&1 && log -p w -t "VectorSRX" "Resource-cache shadow leaked into PID 1; detached immediately"
+      fi
+    fi
+  fi
 fi
 
 # Wait for Zygote socket using a polling loop
 if [ ! -S "/dev/socket/zygote" ]; then
   # Wait up to ~10 seconds to avoid an infinite hang if something breaks
   wait_count=0
-  while [ ! -S "/dev/socket/zygote" ] &&[ "$wait_count" -lt 100 ]; do
+  while [ ! -S "/dev/socket/zygote" ] && [ "$wait_count" -lt 100 ]; do
     sleep 0.1
     wait_count=$((wait_count + 1))
   done
@@ -51,6 +65,15 @@ if [ ! -S "/dev/socket/zygote" ]; then
 fi
 
 [ "$debug" = "true" ] && log -p d -t "Vector" "Starting daemon $*"
+command -v log >/dev/null 2>&1 && log -p i -t "VectorSRX" "Starting vectord (shadow=${VECTOR_SHADOW_OK:-0}, no_shadow=${VECTOR_NO_SHADOW:-0})"
+
+bootLog="/data/adb/lspd/daemon_boot.log"
+mkdir -p /data/adb/lspd 2>/dev/null && chmod 700 /data/adb/lspd 2>/dev/null
+if ( : > "$bootLog" ) 2>/dev/null; then
+  chmod 600 "$bootLog" 2>/dev/null
+else
+  bootLog="/dev/null"
+fi
 
 # Launch the daemon
-exec /system/bin/app_process $java_options /system/bin --nice-name=vectord org.matrix.vector.daemon.VectorDaemon "$@" >/dev/null 2>&1
+exec /system/bin/app_process $java_options /system/bin --nice-name=vectord org.matrix.vector.daemon.VectorDaemon "$@" >"$bootLog" 2>&1

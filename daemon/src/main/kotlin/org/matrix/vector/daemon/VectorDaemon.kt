@@ -32,6 +32,7 @@ import org.matrix.vector.daemon.ipc.BRIDGE_TRANSACTION_CODE
 import org.matrix.vector.daemon.ipc.ManagerService
 import org.matrix.vector.daemon.ipc.SystemServerService
 import org.matrix.vector.daemon.utils.applyNotificationWorkaround
+import org.matrix.vector.daemon.utils.applySqliteHelperWorkaround
 
 private const val TAG = "VectorDaemon"
 private const val ACTION_SEND_BINDER = 1
@@ -74,7 +75,17 @@ object VectorDaemon {
 
   @JvmStatic
   fun main(args: Array<String>) {
-    if (!FileSystem.tryLock()) kotlin.system.exitProcess(0)
+    Thread.setDefaultUncaughtExceptionHandler { _, e ->
+      Log.e(TAG, "Uncaught exception in Daemon", e)
+      e.printStackTrace(System.err)
+      kotlin.system.exitProcess(1)
+    }
+
+    if (!FileSystem.tryLock()) {
+      Log.w(TAG, "Another vectord instance already holds the daemon lock; exiting.")
+      System.err.println("VectorDaemon: lock already held; exiting")
+      kotlin.system.exitProcess(0)
+    }
 
     val ownerState = FileSystem.ensureActiveReinjectionOwner(daemonInstanceId)
     if (!ownerState.isOwner) {
@@ -106,11 +117,6 @@ object VectorDaemon {
         "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) " +
             "commit ${BuildConfig.VERSION_HASH}")
 
-    Thread.setDefaultUncaughtExceptionHandler { _, e ->
-      Log.e(TAG, "Uncaught exception in Daemon", e)
-      kotlin.system.exitProcess(1)
-    }
-
     // Setup Main Looper
     Process.setThreadPriority(Process.THREAD_PRIORITY_FOREGROUND)
     @Suppress("DEPRECATION") Looper.prepareMainLooper()
@@ -129,6 +135,7 @@ object VectorDaemon {
 
     // Initializes system frameworks inside the daemon process
     ActivityThread.systemMain()
+    applySqliteHelperWorkaround()
     DdmHandleAppName.setAppName("org.matrix.vector.daemon", 0)
 
     // Wait for Android core services
@@ -181,11 +188,11 @@ object VectorDaemon {
       }
     }
 
+    var leaseToClose = reinjectionLease
     Os.seteuid(0)
 
     try {
       runCatching {
-            var bridgeService: IBinder?
             if (isRestart) {
               Log.w(
                   TAG,
@@ -193,11 +200,42 @@ object VectorDaemon {
                       reinjectionLease?.let { ", round=${it.round}" }.orEmpty())
             }
 
-            lateinit var activeBridge: IBinder
+            var success = false
             while (true) {
               val candidate = ServiceManager.getService(bridgeServiceName)
               if (candidate?.pingBinder() != true) {
                 Log.i(TAG, "`$bridgeServiceName` service not ready, waiting 1s...")
+                Thread.sleep(1000)
+                continue
+              }
+
+              // Try sending the Binder payload (up to 3 times) before arming linkToDeath so an
+              // immediate second crash cannot collide with an unclosed lease from this round.
+              success = false
+              var candidateDied = false
+              for (i in 0 until 3) {
+                val data = Parcel.obtain()
+                val reply = Parcel.obtain()
+                try {
+                  data.writeInt(ACTION_SEND_BINDER)
+                  data.writeStrongBinder(binder)
+                  success = candidate.transact(BRIDGE_TRANSACTION_CODE, data, reply, 0) == true
+                  reply.readException()
+                  if (success) break
+                } catch (e: RemoteException) {
+                  Log.w(TAG, "`$bridgeServiceName` died during binder injection; retrying...", e)
+                  candidateDied = true
+                  break
+                } finally {
+                  data.recycle()
+                  reply.recycle()
+                }
+                Log.w(TAG, "No response from bridge, retrying...")
+                Thread.sleep(1000)
+              }
+
+              if (candidateDied) {
+                clearSystemCaches()
                 Thread.sleep(1000)
                 continue
               }
@@ -212,11 +250,11 @@ object VectorDaemon {
                       val leaseResult = FileSystem.tryAcquireReinjectionLease(daemonInstanceId)
                       when (leaseResult.status) {
                         FileSystem.ReinjectionLeaseStatus.BUSY -> {
+                          val activeOwner = leaseResult.owner?.toLogString() ?: "another daemon"
                           Log.i(
                               TAG,
-                              "Daemon `$daemonInstanceId` saw system_server death but reinjection " +
-                                  "is already in progress by " +
-                                  "`${leaseResult.owner?.toLogString() ?: "another daemon"}`.")
+                              "Daemon `$daemonInstanceId` saw system_server death but " +
+                                  "reinjection is already in progress by `$activeOwner`.")
                           if (leaseResult.owner?.instanceId != daemonInstanceId) {
                             terminateStaleDaemon(
                                 "Daemon `$daemonInstanceId` lost restart race to " +
@@ -232,8 +270,9 @@ object VectorDaemon {
                           val lease = leaseResult.lease ?: return
                           Log.w(
                               TAG,
-                              "System Server died! Daemon `$daemonInstanceId` acquired reinjection " +
-                                  "lease (round=${lease.round}); clearing caches and re-injecting...")
+                              "System Server died! Daemon `$daemonInstanceId` acquired " +
+                                  "reinjection lease (round=${lease.round}); " +
+                                  "clearing caches and re-injecting...")
                           try {
                             withRootIdentity {
                               clearSystemCaches()
@@ -269,10 +308,11 @@ object VectorDaemon {
                       }
                     }
                   }
+              leaseToClose?.close()
+              leaseToClose = null
               bridgeBinder.set(candidate)
               try {
                 candidate.linkToDeath(deathRecipient, 0)
-                activeBridge = candidate
                 break
               } catch (e: RemoteException) {
                 bridgeBinder.compareAndSet(candidate, null)
@@ -280,28 +320,9 @@ object VectorDaemon {
                     TAG,
                     "`$bridgeServiceName` died before linkToDeath completed; retrying in 1s...",
                     e)
+                clearSystemCaches()
                 Thread.sleep(1000)
               }
-            }
-            bridgeService = activeBridge
-
-            // Try sending the Binder payload (up to 3 times)
-            var success = false
-            for (i in 0 until 3) {
-              val data = Parcel.obtain()
-              val reply = Parcel.obtain()
-              try {
-                data.writeInt(ACTION_SEND_BINDER)
-                data.writeStrongBinder(binder)
-                success = bridgeService.transact(BRIDGE_TRANSACTION_CODE, data, reply, 0) == true
-                reply.readException()
-                if (success) break
-              } finally {
-                data.recycle()
-                reply.recycle()
-              }
-              Log.w(TAG, "No response from bridge, retrying...")
-              Thread.sleep(1000)
             }
 
             if (success) {
@@ -320,7 +341,7 @@ object VectorDaemon {
           .onFailure { Log.e(TAG, "Error during injecting DaemonService", it) }
     } finally {
       Os.seteuid(1000)
-      reinjectionLease?.close()
+      leaseToClose?.close()
     }
   }
 
@@ -363,8 +384,10 @@ object VectorDaemon {
    */
   fun softReboot() {
     Log.w(TAG, "Soft reboot: restarting the primary zygote")
-    forgetDeliberateBoot()
-    SystemProperties.set("ctl.restart", "zygote")
+    withRootIdentity {
+      forgetDeliberateBoot()
+      SystemProperties.set("ctl.restart", "zygote")
+    }
   }
 
   /**
