@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_subdirectory(${VECTOR_ROOT}/native native)
 
-add_library(${PROJECT_NAME} SHARED module.cpp ipc_bridge.cpp)
+add_library(${PROJECT_NAME} SHARED module.cpp ipc_bridge.cpp assistant.cpp)
 target_include_directories(${PROJECT_NAME} PUBLIC include)
 
 # Restrict dynamic symbol visibility to the Zygisk ABI entry points so statically linked

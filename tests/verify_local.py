@@ -212,6 +212,7 @@ def main() -> int:
         run_step('Host Tests: policy (C++ & Kotlin)', [sys.executable, 'tests/policy/run_tests.py']),
         run_step('Host Tests: legacy (Samsung One UI)', [sys.executable, 'tests/legacy/run_tests.py']),
         run_step('Host Tests: softreboot (POSIX & BusyBox)', [sys.executable, 'tests/softreboot/run_tests.py']),
+        run_step('Host Tests: assistant (mountinfo policy)', [sys.executable, 'tests/assistant/run_tests.py']),
     ]
     if args.ci:
         results.append(check_ci_status())

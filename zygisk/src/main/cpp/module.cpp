@@ -7,10 +7,12 @@
 #include <elf/symbol_cache.h>
 #include <jni/jni_bridge.h>
 #include <sys/system_properties.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <zygisk.hpp>
 
+#include "assistant.h"
 #include "ipc_bridge.h"
 
 namespace vector::native::module {
@@ -29,6 +31,10 @@ constexpr int LAST_APP_ZYGOTE_ISOLATED_UID = 98999;
 
 // UID for the process responsible for creating shared RELRO files.
 constexpr int SHARED_RELRO_UID = 1037;
+
+// Regular (user-installed) application AppID range.
+constexpr int FIRST_APPLICATION_UID = 10000;
+constexpr int LAST_APPLICATION_UID = 19999;
 
 // Android uses this to separate users. UID = AppID + UserID * 10000.
 constexpr int PER_USER_RANGE = 100000;
@@ -77,6 +83,7 @@ private:
 class VectorModule : public zygisk::ModuleBase, public vector::native::Context {
 public:
     void onLoad(zygisk::Api *api, JNIEnv *env) override;
+    bool AssistantEnabledFor(const zygisk::AppSpecializeArgs *args);
     void preAppSpecialize(zygisk::AppSpecializeArgs *args) override;
     void postAppSpecialize(const zygisk::AppSpecializeArgs *args) override;
     void preServerSpecialize(zygisk::ServerSpecializeArgs *args) override;
@@ -245,10 +252,30 @@ void VectorModule::onLoad(zygisk::Api *api, JNIEnv *env) {
     LOGD("Vector Zygisk module loaded");
 }
 
+bool VectorModule::AssistantEnabledFor(const zygisk::AppSpecializeArgs *args) {
+    const uint32_t flags = api_ ? api_->getFlags() : 0;
+    if ((flags & zygisk::PROCESS_ON_DENYLIST) == 0 || (flags & zygisk::PROCESS_GRANTED_ROOT) != 0) {
+        return false;
+    }
+    const uid_t app_id = args->uid % PER_USER_RANGE;
+    if (app_id < FIRST_APPLICATION_UID || app_id > LAST_APPLICATION_UID) return false;
+    const int dir_fd = api_->getModuleDir();
+    if (dir_fd < 0) return false;
+    const bool enabled = faccessat(dir_fd, "assistant", F_OK, 0) == 0;
+    close(dir_fd);
+    return enabled;
+}
+
 void VectorModule::preAppSpecialize(zygisk::AppSpecializeArgs *args) {
     // Reset state for this new process fork.
     should_inject_ = false;
     is_manager_app_ = false;
+
+    // Opt-in root-mount hiding (ported from Zygisk-Assistant): only for denylisted, non-root user
+    // apps, and only when the `assistant` marker file exists in the module directory.
+    if (AssistantEnabledFor(args)) {
+        vector::assistant::HideRootMounts();
+    }
 
     // --- Manager App Special Handling ---
     // We identify our manager app by a special UID and

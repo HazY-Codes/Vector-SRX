@@ -29,3 +29,7 @@ It is an independent community continuation and is **not** an official release o
 4. **Samsung One UI 8.5 / 9 Shared-UID Hotfix — [`peppicry/Vector-SR-S24U-Hotfix`](https://github.com/peppicry/Vector-SR-S24U-Hotfix)**
    * License: GPL-3.0
    * Ported `android.uid.system` pseudo-package lookup bypass in `LegacyDelegateImpl.java` and `XposedBridge.java`.
+
+3. **Root-Mount Hiding — [`snake-4/Zygisk-Assistant`](https://github.com/snake-4/Zygisk-Assistant)**
+   * License: MIT, Copyright (c) 2024 snake-4 (compatible with GPL-3.0; copyright and permission notice retained here).
+   * Ported/adapted (opt-in, off by default): denylist-scoped mount-namespace isolation and detachment of `/data/adb`, `/debug_ramdisk` and KSU/APatch/magisk overlay/tmpfs mounts (`zygisk/src/main/cpp/assistant.{h,cpp}`). Not ported: `.bss` `had_error` reset, `ro.*` property serial reset, `/data` errors= remount, and the root companion.
