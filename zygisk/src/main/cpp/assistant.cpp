@@ -40,7 +40,47 @@ std::string Unescape(std::string_view in) {
     return out;
 }
 
-bool StartsWith(std::string_view s, std::string_view p) { return s.substr(0, p.size()) == p; }
+bool PathMatchesDir(std::string_view path, std::string_view dir) {
+    if (path.size() < dir.size() || path.substr(0, dir.size()) != dir) return false;
+    return path.size() == dir.size() || path[dir.size()] == '/';
+}
+
+bool MatchesAnyMountDir(std::string_view path) {
+    for (auto dir : kMountDirs) {
+        if (PathMatchesDir(path, dir)) return true;
+    }
+    return false;
+}
+
+// Checks whether an overlay super_options string references any hidden mount directory
+// in lowerdir (colon-separated), upperdir, or workdir.
+bool OverlayUsesHiddenDir(std::string_view super_opts) {
+    size_t pos = 0;
+    while (pos < super_opts.size()) {
+        size_t comma = super_opts.find(',', pos);
+        if (comma == std::string_view::npos) comma = super_opts.size();
+        std::string_view opt = super_opts.substr(pos, comma - pos);
+        pos = comma + 1;
+
+        size_t eq = opt.find('=');
+        if (eq == std::string_view::npos) continue;
+        std::string_view key = opt.substr(0, eq);
+        std::string_view val = opt.substr(eq + 1);
+
+        if (key == "upperdir" || key == "workdir") {
+            if (MatchesAnyMountDir(val)) return true;
+        } else if (key == "lowerdir") {
+            size_t seg_pos = 0;
+            while (seg_pos < val.size()) {
+                size_t colon = val.find(':', seg_pos);
+                if (colon == std::string_view::npos) colon = val.size();
+                if (MatchesAnyMountDir(val.substr(seg_pos, colon - seg_pos))) return true;
+                seg_pos = colon + 1;
+            }
+        }
+    }
+    return false;
+}
 
 }  // namespace
 
@@ -58,18 +98,40 @@ bool ParseMountInfoLine(std::string_view line, MountEntry &out) {
     if (tok.size() < 10) return false;
     size_t sep = 6;
     while (sep < tok.size() && tok[sep] != "-") ++sep;
-    if (sep + 2 >= tok.size()) return false;
+    if (sep + 3 >= tok.size()) return false;
+    out.device = std::string(tok[2]);
     out.root = Unescape(tok[3]);
     out.mount_point = Unescape(tok[4]);
     out.fs_type = std::string(tok[sep + 1]);
     out.source = Unescape(tok[sep + 2]);
+    out.super_options = Unescape(tok[sep + 3]);
     return true;
 }
 
-bool ShouldUnmount(const MountEntry &entry) {
-    for (auto dir : kMountDirs) {
-        if (StartsWith(entry.root, dir) || StartsWith(entry.mount_point, dir)) return true;
+std::unordered_map<std::string, std::string> BuildDeviceRootMap(
+    const std::vector<MountEntry> &entries) {
+    std::unordered_map<std::string, std::string> map;
+    for (const auto &entry : entries) {
+        if (entry.root == "/") {
+            map[entry.device] = entry.mount_point;
+        }
     }
+    return map;
+}
+
+std::string ResolveTrueRoot(const MountEntry &entry,
+                            const std::unordered_map<std::string, std::string> &device_roots) {
+    auto it = device_roots.find(entry.device);
+    if (it != device_roots.end() && it->second != "/") {
+        if (entry.root == "/") return it->second;
+        return it->second + entry.root;
+    }
+    return entry.root;
+}
+
+bool ShouldUnmount(const MountEntry &entry, std::string_view true_root) {
+    if (MatchesAnyMountDir(true_root) || MatchesAnyMountDir(entry.mount_point)) return true;
+    if (entry.fs_type == "overlay" && OverlayUsesHiddenDir(entry.super_options)) return true;
     if (entry.fs_type == "overlay" || entry.fs_type == "tmpfs") {
         for (auto name : kFsNames) {
             if (entry.source == name) return true;
@@ -86,8 +148,10 @@ void UnmountRootMounts() {
         MountEntry e;
         if (ParseMountInfoLine(line, e)) entries.push_back(std::move(e));
     }
+    const auto device_roots = BuildDeviceRootMap(entries);
     for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
-        if (!ShouldUnmount(*it)) continue;
+        const auto true_root = ResolveTrueRoot(*it, device_roots);
+        if (!ShouldUnmount(*it, true_root)) continue;
         if (umount2(it->mount_point.c_str(), MNT_DETACH) == 0) {
             ASSIST_LOGD("assistant: detached {}", it->mount_point);
         } else {

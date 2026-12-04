@@ -259,6 +259,7 @@ bool VectorModule::AssistantEnabledFor(const zygisk::AppSpecializeArgs *args) {
     }
     const uid_t app_id = args->uid % PER_USER_RANGE;
     if (app_id < FIRST_APPLICATION_UID || app_id > LAST_APPLICATION_UID) return false;
+    if (access("/data/adb/vector/assistant", F_OK) == 0) return true;
     const int dir_fd = api_->getModuleDir();
     if (dir_fd < 0) return false;
     const bool enabled = faccessat(dir_fd, "assistant", F_OK, 0) == 0;
@@ -272,7 +273,7 @@ void VectorModule::preAppSpecialize(zygisk::AppSpecializeArgs *args) {
     is_manager_app_ = false;
 
     // Opt-in root-mount hiding (ported from Zygisk-Assistant): only for denylisted, non-root user
-    // apps, and only when the `assistant` marker file exists in the module directory.
+    // apps, and only when `/data/adb/vector/assistant` or `<module_dir>/assistant` exists.
     if (AssistantEnabledFor(args)) {
         vector::assistant::HideRootMounts();
     }
