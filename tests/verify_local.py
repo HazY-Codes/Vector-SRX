@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -161,6 +162,90 @@ def check_shell_and_packaging_guards() -> bool:
     return ok
 
 
+def _gh_reachable() -> bool:
+    """True when `gh` can talk to GitHub, so network-only checks can run."""
+    if not shutil.which('gh'):
+        return False
+    probe = subprocess.run(
+        ['gh', 'api', 'rate_limit', '--jq', '.resources.core.limit'],
+        capture_output=True, text=True,
+    )
+    return probe.returncode == 0 and bool(probe.stdout.strip())
+
+
+def check_release_consistency() -> bool:
+    """zygisk/update.json must describe a release that actually exists.
+
+    This is the guard for the defect that shipped with v2.2.1: update.json
+    advertised an asset filename that was not on the release, so every user who
+    tapped "check for updates" was offered a nonexistent download. CI built the
+    real assets under a different name and nothing caught the mismatch.
+    """
+    print('\n==> [Release Metadata vs Live GitHub Release]')
+
+    update_json = ROOT / 'zygisk/update.json'
+    if not update_json.is_file():
+        print('FAIL: zygisk/update.json not found')
+        return False
+    try:
+        meta = json.loads(update_json.read_text())
+    except json.JSONDecodeError as e:
+        print(f'FAIL: zygisk/update.json is not valid JSON: {e}')
+        return False
+
+    required = ('version', 'versionCode', 'zipUrl', 'changelog')
+    missing = [k for k in required if k not in meta]
+    if missing:
+        print(f'FAIL: update.json missing required keys: {missing}')
+        return False
+
+    if not _gh_reachable():
+        print('SKIP: gh cannot reach the GitHub API (offline or unauthenticated)')
+        return True
+
+    m = re.search(r'/releases/download/([^/]+)/', meta['zipUrl'])
+    if not m:
+        print(f"FAIL: zipUrl is not a release asset URL: {meta['zipUrl']}")
+        return False
+    tag, asset = m.group(1), meta['zipUrl'].rsplit('/', 1)[-1]
+
+    if tag != meta['version']:
+        print(f"FAIL: zipUrl is for tag {tag!r} but version says {meta['version']!r}")
+        return False
+
+    rel = subprocess.run(
+        ['gh', 'api', f'repos/HazY-Codes/Vector-SRX/releases/tags/{tag}', '--jq',
+         '[.tag_name, [.assets[].name]] | @json'],
+        capture_output=True, text=True,
+    )
+    if rel.returncode != 0:
+        detail = (rel.stderr or rel.stdout or '').strip().splitlines()
+        print(f"FAIL: no live GitHub release for tag {tag!r} "
+              f'({detail[0] if detail else f"gh exited {rel.returncode}"})')
+        return False
+
+    tag_name, assets = json.loads(rel.stdout)
+    if asset not in assets:
+        print(f"FAIL: update.json advertises asset {asset!r} but release {tag} ships: "
+              f'{assets or "none"}')
+        print('      Users tapping "check for updates" would be offered a nonexistent download.')
+        return False
+
+    default_branch = subprocess.run(
+        ['gh', 'api', 'repos/HazY-Codes/Vector-SRX', '--jq', '.default_branch'],
+        capture_output=True, text=True,
+    ).stdout.strip()
+    cm = re.search(r'/raw\.githubusercontent\.com/[^/]+/[^/]+/([^/]+)/', meta['changelog'])
+    if cm and default_branch and cm.group(1) != default_branch:
+        print(f"FAIL: changelog URL uses branch {cm.group(1)!r}, not the default "
+              f'branch {default_branch!r}')
+        return False
+
+    print(f'PASS [Release Metadata vs Live GitHub Release] '
+          f'(tag {tag_name}, asset {asset}, {len(assets)} assets)')
+    return True
+
+
 def check_ci_status() -> bool:
     print('\n==> [GitHub Actions Core Workflow Status]')
     tok_proc = subprocess.run(
@@ -214,6 +299,7 @@ def main() -> int:
         run_step('Host Tests: softreboot (POSIX & BusyBox)', [sys.executable, 'tests/softreboot/run_tests.py']),
         run_step('Host Tests: assistant (mountinfo policy)', [sys.executable, 'tests/assistant/run_tests.py']),
         run_step('Host Tests: lateinject (late-inject & soft-reboot hooks)', [sys.executable, 'tests/lateinject/run_tests.py']),
+        check_release_consistency(),
     ]
     if args.ci:
         results.append(check_ci_status())
