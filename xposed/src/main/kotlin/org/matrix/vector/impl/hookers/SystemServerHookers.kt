@@ -33,7 +33,14 @@ object HandleSystemServerProcessHooker : XposedInterface.Hooker {
 
     /** Performs system server initialization. */
     fun initSystemServer(classLoader: ClassLoader, isLate: Boolean = false) {
-        if (systemServerCL != null) return // Ensure this only runs once
+        if (systemServerCL != null) {
+            // Already initialized (cold boot or earlier late injection). On soft-reboot
+            // re-injection, system_server keeps running and its inline hooks persist, but
+            // re-notify the callback so hookActivityResolution is re-confirmed active in case
+            // it failed on first install or class-loader state changed.
+            callback?.onSystemServerLoaded(classLoader)
+            return
+        }
         systemServerCL = classLoader
 
         // Deoptimize heavily inlined system server paths
