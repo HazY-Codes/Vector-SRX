@@ -226,9 +226,13 @@ val defaultManagerPackageName = "org.matrix.vector.manager"
 
 val androidTargetSdkVersion = 37
 val androidMinSdkVersion = 27
-val androidBuildToolsVersion = "37.0.0"
-val androidCompileSdkVersion = 37
-val androidCompileNdkVersion = "30.0.16248370"
+// The CI defaults are what CI builds with. The two versions are overridable so a
+// contributor on a host the pinned toolchain cannot run on (this project builds on
+// ARM64 Android itself, where only an ARM64 NDK and build-tools 35.0.0 exist) can
+// point the build at their own without forking the script.
+val androidBuildToolsVersion = (findProperty("androidBuildToolsVersion") as String?) ?: "37.0.0"
+val androidCompileSdkVersion = (findProperty("androidCompileSdkVersion") as String?)?.toInt() ?: 37
+val androidCompileNdkVersion = (findProperty("androidNdkVersion") as String?) ?: "30.0.16248370"
 val androidSourceCompatibility = JavaVersion.VERSION_21
 val androidTargetCompatibility = JavaVersion.VERSION_21
 
