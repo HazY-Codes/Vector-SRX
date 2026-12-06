@@ -14,8 +14,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# Above this size an asset is not worth downloading on every verification run;
+# the metadata checks above still cover filename and tag.
+MAX_ASSET_BYTES = 64 * 1024 * 1024
 
 
 def run_step(name: str, cmd: list[str], cwd: Path = ROOT) -> bool:
@@ -173,6 +178,56 @@ def _gh_reachable() -> bool:
     return probe.returncode == 0 and bool(probe.stdout.strip())
 
 
+def _read_asset_module_prop(tag: str, asset: str):
+    """Read versionCode/version out of the module.prop inside a release asset.
+
+    Returns (code, version, skip). `code` is the module.prop versionCode string,
+    `version` its version field, and `skip` means the check could not run for a
+    benign reason (asset too large, no unzip) and the caller should pass.
+    Returns (None, '', False) when the download genuinely failed.
+    """
+    info = subprocess.run(
+        ['gh', 'api', f'repos/HazY-Codes/Vector-SRX/releases/tags/{tag}', '--jq',
+         f'.assets[] | select(.name == "{asset}") | [.size, .browser_download_url] '
+         '| @json'],
+        capture_output=True, text=True,
+    )
+    if info.returncode != 0 or not info.stdout.strip():
+        print(f'SKIP: no size/download metadata for asset {asset!r}')
+        return None, '', True
+
+    size, download_url = json.loads(info.stdout)
+    if size > MAX_ASSET_BYTES:
+        print(f'SKIP: asset {asset} is {size} bytes, over the '
+              f'{MAX_ASSET_BYTES} byte limit for an in-CI download')
+        return None, '', True
+
+    if not shutil.which('unzip'):
+        print('SKIP: unzip not available to read the asset module.prop')
+        return None, '', True
+
+    with tempfile.TemporaryDirectory() as d:
+        zpath = Path(d) / asset
+        dl = subprocess.run(
+            ['curl', '-sSL', '--max-time', '120', '-o', str(zpath), download_url],
+            capture_output=True, text=True,
+        )
+        if dl.returncode != 0 or not zpath.is_file() or zpath.stat().st_size == 0:
+            print(f'FAIL: could not download {asset} to read its module.prop')
+            return None, '', False
+
+        prop = subprocess.run(
+            ['unzip', '-p', str(zpath), 'module.prop'],
+            capture_output=True, text=True,
+        )
+        if prop.returncode != 0 or not prop.stdout.strip():
+            print(f'FAIL: {asset} has no readable module.prop')
+            return None, '', False
+
+        fields = dict(re.findall(r'^([A-Za-z]+)=(.*)$', prop.stdout, re.MULTILINE))
+        return fields.get('versionCode', '').strip(), fields.get('version', '').strip(), False
+
+
 def check_release_consistency() -> bool:
     """zygisk/update.json must describe a release that actually exists.
 
@@ -230,6 +285,32 @@ def check_release_consistency() -> bool:
               f'{assets or "none"}')
         print('      Users tapping "check for updates" would be offered a nonexistent download.')
         return False
+
+    # The advertised versionCode must match the one baked into the asset's
+    # module.prop. That is the half of the v2.2.1 defect a filename check cannot
+    # see: the manager's updater compares integers, so a stale number silently
+    # mis-orders updates without any visible error.
+    built_code, built_version, skip = _read_asset_module_prop(tag, asset)
+    if skip:
+        return True
+    if built_code is None:
+        return False
+
+    if str(meta['versionCode']) != built_code:
+        print(f"FAIL: update.json versionCode {meta['versionCode']} disagrees with "
+              f"{asset}'s module.prop versionCode={built_code}")
+        print('      The updater compares integers, so a stale number silently '
+              'mis-orders updates.')
+        return False
+
+    declared = re.match(r'^(v?[\d.]+)', built_version or '')
+    if declared and declared.group(1) != meta['version']:
+        print(f"FAIL: update.json version {meta['version']!r} disagrees with {asset}'s "
+              f"module.prop version {built_version!r}")
+        return False
+
+    print(f'      cross-checked against {asset}: versionCode={built_code}, '
+          f'version={built_version}')
 
     default_branch = subprocess.run(
         ['gh', 'api', 'repos/HazY-Codes/Vector-SRX', '--jq', '.default_branch'],
