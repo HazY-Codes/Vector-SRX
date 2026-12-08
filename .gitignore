@@ -11,3 +11,8 @@
 build
 /captures
 bin/
+zygisk/release/
+/key.jks
+.agents/
+.harness/
+.tmp-verify/

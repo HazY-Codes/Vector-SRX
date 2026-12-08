@@ -4,10 +4,15 @@
 
 It is an independent community continuation and is **not** an official release of `JingMatrix/Vector` or `byemaxx/Vector-SR`. All original copyrights remain with their respective authors.
 
+## Vector-SRX Modification Log (GPL-3.0 Section 5(a))
+
+* **2026-11-24:** Initial Vector-SRX synthesis — forward-ported `byemaxx/Vector-SR` soft-reboot ownership/lease recovery, dual-namespace `dex2oat` wrapper hardening, ART inline-hook invalidation policy, `JingMatrix/Vector` community PRs, and `peppicry/Vector-SR-S24U-Hotfix` onto `JingMatrix/Vector`.
+* **2026-12-03 – 2026-12-08:** Rebased onto upstream `JingMatrix/Vector` `7afa2b83` (`v2.2 / canary-3120`), adding Android 17 daemon startup & dual-service IPC rendezvous (`serial` / `serial_vector`), opt-in Zygisk-Assistant root-mount hiding (`zygisk/src/main/cpp/assistant.{h,cpp}`), hardened late-inject `system_server` initialization & idempotent parasitic hooks (`Main.kt`, `SystemServerHookers.kt`), host regression suites (`tests/`), and CI/default branch alignment to `main`.
+
 ## Upstream Provenance & Attributed Sources
 
 1. **Primary Upstream Baseline — [`JingMatrix/Vector`](https://github.com/JingMatrix/Vector)**
-   * Baseline commit: `6f6b976e` (`v2.2 / 3119`, 2026-11-15)
+   * Baseline commit: `7afa2b83` (`v2.2 / canary-3120`, 2026-11-30) — LSPlant rebase onto upstream with `SetStatus` init race fix & Android T+ `kAccMemorySharedMethod` fix, `libxposed-service` `102.0.1` Direct Boot aware provider, Compose BOM `2026.11.01` / `compileSdk 37.2`, Gradle `9.9.3`, AGP `9.5.3`. (Upstream `v2.2` release tag: `88f8e1fa`, 2026-08-04.)
    * License: GPL-3.0
    * Also incorporates unmerged upstream PR `JingMatrix/Vector#579` (`3c46968c` by JingMatrix: ARM64 OEM `libart.so` inline-hook veneer unwrapping).
 
@@ -30,6 +35,30 @@ It is an independent community continuation and is **not** an official release o
    * License: GPL-3.0
    * Ported `android.uid.system` pseudo-package lookup bypass in `LegacyDelegateImpl.java` and `XposedBridge.java`.
 
-3. **Root-Mount Hiding — [`snake-4/Zygisk-Assistant`](https://github.com/snake-4/Zygisk-Assistant)**
-   * License: MIT, Copyright (c) 2024 snake-4 (compatible with GPL-3.0; copyright and permission notice retained here).
-   * Ported/adapted (opt-in, off by default): denylist-scoped mount-namespace isolation and detachment of `/data/adb`, `/debug_ramdisk` and KSU/APatch/magisk overlay/tmpfs mounts (`zygisk/src/main/cpp/assistant.{h,cpp}`). Not ported: `.bss` `had_error` reset, `ro.*` property serial reset, `/data` errors= remount, and the root companion.
+5. **Root-Mount Hiding — [`snake-4/Zygisk-Assistant`](https://github.com/snake-4/Zygisk-Assistant)**
+   * License: MIT, Copyright (c) 2024 snake-4 (compatible with GPL-3.0; copyright, permission, and warranty notice retained verbatim below).
+   * Ported/adapted (opt-in, off by default; enabled when `/data/adb/vector/assistant` or `<module_dir>/assistant` exists): denylist-scoped mount-namespace isolation and detachment of `/data/adb`, `/debug_ramdisk`, device-relative bind-mount roots, and KSU/APatch/magisk/worker overlay/tmpfs mounts (`zygisk/src/main/cpp/assistant.{h,cpp}`). Not ported: `.bss` `had_error` reset, `ro.*` property serial reset, `/data` `errors=` remount, and the root companion.
+
+```text
+MIT License
+
+Copyright (c) 2024 snake-4
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
