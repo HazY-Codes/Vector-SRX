@@ -224,8 +224,10 @@ def main():
         test_emulated_soft_reboot_helpers(sh)
     if busybox:
         with tempfile.TemporaryDirectory() as td:
-            bb_sh = Path(td) / 'bb_sh'
-            write_exec(bb_sh, f'#!{shells[0]}\nexec "{busybox}" sh "$@"\n')
+            # Symlink busybox as `sh` so `#!<bb_sh>` points to a real ELF binary;
+            # Linux kernels reject nested `#!` wrapper scripts with ENOEXEC.
+            bb_sh = Path(td) / 'sh'
+            bb_sh.symlink_to(busybox)
             test_post_fs_data_gating(str(bb_sh))
             test_service_shadow_modes(str(bb_sh))
             test_emulated_soft_reboot_helpers(str(bb_sh))
