@@ -26,5 +26,5 @@ They are included as git submodules to ensure version consistency and timely upd
     A package of Java utility classes for the classes that are in java.lang's hierarchy. Some classes are renamed and then used to implement the `XposedHelpers` API.
 
 -   [axml/manifest-editor](https://github.com/JingMatrix/ManifestEditor):
-    A a tool used to modify Android Manifest binary file. It is to parse manifestation files of Xposed modules.
+    A tool used to modify Android Manifest binary files. It is used to parse manifest files of Xposed modules.
 

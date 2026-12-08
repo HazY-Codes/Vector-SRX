@@ -264,7 +264,7 @@ def main():
 
     android_jar = sorted(
         (sdk / 'platforms').glob('android-*/android.jar'),
-        key=lambda p: int(p.parent.name.split('-', 1)[1]) if p.parent.name.split('-', 1)[1].isdigit() else 0,
+        key=lambda p: tuple(int(x) for x in p.parent.name.split('-', 1)[1].split('.') if x.isdigit()),
     )[-1]
     stub_src = out / 'stubs'
     classes = out / 'classes'

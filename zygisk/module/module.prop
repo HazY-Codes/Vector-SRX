@@ -4,4 +4,4 @@ version=${versionName} (${versionCode}-${versionHash})
 versionCode=${versionCode}
 author=JingMatrix, byemaxx, HazY-Codes
 description=Soft-Reboot Extended Xposed/libxposed framework for Android 8.1 ~ 17 (KernelSU / Magisk / Zygisk).
-updateJson=https://raw.githubusercontent.com/HazY-Codes/Vector-SRX/master/zygisk/update.json
+updateJson=https://raw.githubusercontent.com/HazY-Codes/Vector-SRX/main/zygisk/update.json

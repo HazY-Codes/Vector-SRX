@@ -55,6 +55,23 @@ def test_post_fs_data_gating(shell_bin: str):
     print('PASS post-fs-data.sh: KSU/APatch soft-reboot gating verified')
 
 
+def patch_staged_stubs(text: str, bin_dir: Path) -> str:
+    """Point bare unshare/mount invocations in staged test scripts at bin_dir stubs.
+
+    Debian/Ubuntu BusyBox is compiled with CONFIG_FEATURE_SH_STANDALONE=y, which resolves
+    bare applet names (`unshare`, `mount`) to built-in applets before searching `$PATH`.
+    """
+    return (
+        text.replace('if unshare -m true', f'if "{bin_dir}/unshare" -m true')
+        .replace('\n    unshare -m ', f'\n    "{bin_dir}/unshare" -m ')
+        .replace(
+            'if mount --make-rslave / 2>/dev/null || mount -o rslave none / 2>/dev/null;',
+            f'if "{bin_dir}/mount" --make-rslave / 2>/dev/null || "{bin_dir}/mount" -o rslave none / 2>/dev/null;',
+        )
+        .replace('if mount -o bind ', f'if "{bin_dir}/mount" -o bind ')
+    )
+
+
 def run_service_case(shell_bin: str, unshare_ok: bool, mount_mode: str) -> tuple[str, bool]:
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
@@ -65,13 +82,14 @@ def run_service_case(shell_bin: str, unshare_ok: bool, mount_mode: str) -> tuple
         cleanup_out = tmp / 'cleanup_ran.txt'
         mount_log = tmp / 'mounts.txt'
 
+        write_exec(mod / 'service.sh', patch_staged_stubs((mod / 'service.sh').read_text(), bin_dir))
         write_exec(mod / 'emulated-soft-reboot.sh', f'#!{shell_bin}\necho ran > "{cleanup_out}"\n')
 
         # Wrap the real daemon script's resource-cache shadow block by stubbing getprop/app_process/mount.
         daemon_Probe = f"""#!{shell_bin}
 echo "SHADOW_OK=$VECTOR_SHADOW_OK NO_SHADOW=$VECTOR_NO_SHADOW" > "{env_out}"
 if [ "$VECTOR_SHADOW_OK" = "1" ]; then
-  mount -o bind "{mod}/.resource-cache" /data/resource-cache
+  "{bin_dir}/mount" -o bind "{mod}/.resource-cache" /data/resource-cache
 fi
 exit 0
 """
@@ -145,7 +163,7 @@ def test_service_shadow_modes(shell_bin: str):
         daemon_lines = (mod / 'daemon').read_text().splitlines()
         cutoff = next(i for i, line in enumerate(daemon_lines) if 'Wait for Zygote socket' in line)
         snippet = tmp / 'daemon_head.sh'
-        write_exec(snippet, '\n'.join(daemon_lines[:cutoff] + ['exit 0', '']))
+        write_exec(snippet, patch_staged_stubs('\n'.join(daemon_lines[:cutoff] + ['exit 0', '']), bin_dir))
         base_env = {**os.environ, 'PATH': f'{bin_dir}:{os.environ.get("PATH", "")}'}
         subprocess.run([shell_bin, str(snippet)], env={**base_env, 'VECTOR_NO_SHADOW': '1'}, check=True)
         assert not bind_called.exists(), 'daemon bind-mounted /data/resource-cache without VECTOR_SHADOW_OK=1'
@@ -224,8 +242,10 @@ def main():
         test_emulated_soft_reboot_helpers(sh)
     if busybox:
         with tempfile.TemporaryDirectory() as td:
-            bb_sh = Path(td) / 'bb_sh'
-            write_exec(bb_sh, f'#!{shells[0]}\nexec "{busybox}" sh "$@"\n')
+            # Symlink busybox as `sh` so `#!<bb_sh>` points to a real ELF binary;
+            # Linux kernels reject nested `#!` wrapper scripts with ENOEXEC.
+            bb_sh = Path(td) / 'sh'
+            bb_sh.symlink_to(busybox)
             test_post_fs_data_gating(str(bb_sh))
             test_service_shadow_modes(str(bb_sh))
             test_emulated_soft_reboot_helpers(str(bb_sh))

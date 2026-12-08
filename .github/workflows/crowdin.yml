@@ -3,7 +3,7 @@ name: Crowdin Action
 on:
   workflow_dispatch:
   push:
-    branches: [ master ]
+    branches: [ main ]
     paths:
       # Named rather than globbed, to match crowdin.yml. The trigger's matching rules and the
       # CLI's are defined independently — notably on whether `*` may match nothing — and a
@@ -14,26 +14,30 @@ on:
       - manager-ui/src/main/res/values/strings_logs.xml
       - manager-ui/src/main/res/values/strings_modules.xml
       - manager-ui/src/main/res/values/strings_nav.xml
+      - manager-ui/src/main/res/values/strings_network.xml
       - manager-ui/src/main/res/values/strings_store.xml
       - manager-ui/src/main/res/values/strings_trace.xml
+      - manager-ui/src/main/res/values/strings_update.xml
       - daemon/src/main/res/values/strings.xml
 
 jobs:
   synchronize-with-crowdin:
     if: ${{ vars.ENABLE_CROWDIN == 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
     steps:
     - name: Checkout
       uses: actions/checkout@v7
 
     - name: crowdin action
-      uses: crowdin/github-action@v2
+      uses: crowdin/github-action@v3
       with:
         upload_translations: true
         download_translations: false
         upload_sources: true
         config: 'crowdin.yml'
-        crowdin_branch_name: master
+        crowdin_branch_name: main
       env:
         CROWDIN_PROJECT_ID: ${{ secrets.CROWDIN_PROJECT_ID }}
         CROWDIN_API_TOKEN: ${{ secrets.CROWDIN_API_TOKEN }}

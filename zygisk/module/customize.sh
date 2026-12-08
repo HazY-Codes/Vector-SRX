@@ -86,6 +86,12 @@ for file in module.prop action.sh post-fs-data.sh emulated-soft-reboot.sh servic
     extract "$ZIPFILE" "$file" "$MODPATH"
 done
 
+ui_print "- Extracting WebUI assets"
+mkdir -p "$MODPATH/webroot"
+for file in webroot/index.html webroot/styles.css webroot/theme.js webroot/app.js webroot/icon.svg; do
+    extract "$ZIPFILE" "$file" "$MODPATH"
+done
+
 ui_print "- Extracting Zygisk libraries"
 mkdir -p "$MODPATH/zygisk"
 
