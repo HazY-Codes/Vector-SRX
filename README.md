@@ -49,6 +49,8 @@ Vector-SRX retains the standard module ID (`id=zygisk_vector`) so it installs cl
   * Bypasses legacy hook wrappers around Samsung's `getApplicationInfoAsUser("android.uid.system")` probe to eliminate post-soft-reboot `VectorLegacyBridge` exception/CPU storms on One UI 8.5/9.
 * **System Scope Normalization & Hot-Reload Hygiene:**
   * Normalizes `android` and `system` scope entries so CLI and `libxposed` system-scoped modules reliably dispatch `onSystemServerStarting`, and frees retired API 102 hot-reload DEX mappings and callbacks.
+* **Built-In KernelSU / APatch WebUI (`zygisk/module/webroot/`):**
+  * Manage Vector-SRX directly from KernelSU, KernelSU Next, APatch, or WebUI-X with dynamic Material You (Monet) + 3-mode theming (`System` / `Light` / `Dark`), live framework/shadow-namespace telemetry, Xposed module & scope management, Framework/Verbose/`daemon_boot.log` viewers, Zygisk-Assistant toggle, DB backup, and soft-reboot daemon recovery.
 
 ---
 

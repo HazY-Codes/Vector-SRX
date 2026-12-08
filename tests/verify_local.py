@@ -179,6 +179,30 @@ def check_shell_and_packaging_guards() -> bool:
     if 'dex2oat.token' not in customize:
         print('FAIL: zygisk/module/customize.sh must write dex2oat.token')
         ok = False
+    if 'mkdir -p "$MODPATH/webroot"' not in customize:
+        print('FAIL: zygisk/module/customize.sh must create "$MODPATH/webroot"')
+        ok = False
+
+    webroot_dir = ROOT / 'zygisk/module/webroot'
+    webroot_files = (
+        sorted(
+            p.relative_to(ROOT / 'zygisk/module').as_posix()
+            for p in webroot_dir.rglob('*')
+            if p.is_file()
+        )
+        if webroot_dir.is_dir()
+        else []
+    )
+    if 'webroot/index.html' not in webroot_files:
+        print('FAIL: zygisk/module/webroot/index.html is missing')
+        ok = False
+    if 'webroot/index.html' not in customize:
+        print('FAIL: zygisk/module/customize.sh does not extract webroot/index.html')
+        ok = False
+    for wf in webroot_files:
+        if not re.search(rf'(?<![A-Za-z0-9_./-]){re.escape(wf)}(?![A-Za-z0-9_./-])', customize):
+            print(f'FAIL: zygisk/module/customize.sh does not extract {wf}')
+            ok = False
 
     daemon_sh = (ROOT / 'zygisk/module/daemon').read_text()
     if 'daemon_boot.log' not in daemon_sh:
@@ -504,6 +528,7 @@ def main() -> int:
         run_step('Host Tests: softreboot (POSIX & BusyBox)', [sys.executable, 'tests/softreboot/run_tests.py']),
         run_step('Host Tests: assistant (mountinfo policy)', [sys.executable, 'tests/assistant/run_tests.py']),
         run_step('Host Tests: lateinject (late-inject & soft-reboot hooks)', [sys.executable, 'tests/lateinject/run_tests.py']),
+        run_step('Host Tests: webui (KSU WebUI, theming & JS)', [sys.executable, 'tests/webui/run_tests.py']),
         check_release_consistency(offline=args.offline),
     ]
     if args.ci:

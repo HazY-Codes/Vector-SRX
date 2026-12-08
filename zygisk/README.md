@@ -69,3 +69,12 @@ When the native module detects the host package UID and the Manager process name
 1. Code Injection: It intercepts `LoadedApk.getClassLoader` and `ActivityThread.handleBindApplication`, swapping the host's ApplicationInfo with a hybrid object constructed from the manager's APK (provided via file descriptor). The manager's DEX is injected into the host's `PathClassLoader`.
 2. State Forgery: The system ActivityManager is unaware of the spoofed Manager activities. To prevent data loss during lifecycle transitions (e.g., screen rotation), the hooker intercepts `performStopActivityInner` to manually capture Bundle and PersistableBundle states into static concurrent maps. These states are reinjected during `scheduleLaunchActivity`.
 3. Context Spoofing: It intercepts `ActivityThread.installProvider` and `WebViewFactory.getProvider` to construct forged `ContextImpl` instances, bypassing internal Android and Chromium package-name validation checks.
+
+## KernelSU / APatch WebUI (`zygisk/module/webroot/`)
+
+Vector-SRX bundles a standalone WebUI in `zygisk/module/webroot/` (`index.html`, `styles.css`, `theme.js`, `app.js`, `icon.svg`), packaged into the module archive and extracted with SHA-256 verification into `$MODPATH/webroot/` by `zygisk/module/customize.sh`.
+
+- **Access:** Open directly from **KernelSU**, **KernelSU Next**, **APatch**, or **WebUI-X** via the module card (`window.ksu.exec` root bridge). Opening `index.html` in a standard browser without a root bridge falls back to a safe non-destructive Preview Mode.
+- **Capabilities:** Displays framework status (`cli --json status`), root/Zygisk detection, daemon PID, and `/data/resource-cache` mount-namespace shadow health; enables/disables Xposed modules and edits per-module scopes (`cli --json modules` / `scope`); streams Framework, Verbose, and `daemon_boot.log` logs; toggles Zygisk-Assistant (`/data/adb/vector/assistant`), `status-notification`, and `verbose-log`; triggers database backups (`/data/adb/vector/backup.db`), Manager launch (`action.sh`), and emulated soft-reboot daemon recovery (`emulated-soft-reboot.sh --force` + `service.sh`).
+- **Theming & Security:** Implements Stock Universal Dynamic Theming v3.0.0 (`Follow System` / `Light` / `Dark` + KernelSU Monet bridging with Cool-Slate/Periwinkle fallback), `textContent`-only DOM rendering (no `.innerHTML` / `eval`), package/scope allowlist validation, and POSIX single-quote shell escaping.
+
