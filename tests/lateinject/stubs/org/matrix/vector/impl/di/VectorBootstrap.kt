@@ -1,14 +1,28 @@
-// Host-test stub for org.matrix.vector.impl.di.VectorBootstrap referenced by SystemServerHookers.kt.
+// Host-test stub for org.matrix.vector.impl.di.VectorBootstrap referenced by Startup.java, VectorStartup.kt, and SystemServerHookers.kt.
 package org.matrix.vector.impl.di
 
-interface LegacyDelegate {
+import org.matrix.vector.util.TestEventLog
+
+interface LegacyFrameworkDelegate {
+    fun loadModules(activityThread: Any)
     fun onSystemServerLoaded(classLoader: ClassLoader)
 }
 
 object VectorBootstrap {
-    fun withLegacy(block: (LegacyDelegate) -> Unit) {
-        block(object : LegacyDelegate {
-            override fun onSystemServerLoaded(classLoader: ClassLoader) {}
-        })
+    @Volatile
+    var delegate: LegacyFrameworkDelegate? = null
+        private set
+
+    fun init(frameworkDelegate: LegacyFrameworkDelegate) {
+        TestEventLog.record("VectorBootstrap.init")
+        delegate = frameworkDelegate
+    }
+
+    fun resetForTest() {
+        delegate = null
+    }
+
+    inline fun withLegacy(block: (LegacyFrameworkDelegate) -> Unit) {
+        delegate?.let(block)
     }
 }

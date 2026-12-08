@@ -35,9 +35,9 @@ object HandleSystemServerProcessHooker : XposedInterface.Hooker {
     fun initSystemServer(classLoader: ClassLoader, isLate: Boolean = false) {
         if (systemServerCL != null) {
             // Already initialized (cold boot or earlier late injection). On soft-reboot
-            // re-injection, system_server keeps running and its inline hooks persist, but
-            // re-notify the callback so hookActivityResolution is re-confirmed active in case
-            // it failed on first install or class-loader state changed.
+            // re-injection, system_server keeps running and its inline hooks persist; re-notify
+            // the callback so ParasiticManagerSystemHooker can retry any previously failed hook
+            // while skipping hooks that are already installed.
             callback?.onSystemServerLoaded(classLoader)
             return
         }

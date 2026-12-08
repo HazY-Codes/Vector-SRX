@@ -3,12 +3,13 @@ package org.matrix.vector.impl.core
 import android.app.ActivityThread
 import android.os.Build
 import android.os.IBinder
+import android.os.ServiceManager
 import dalvik.system.DexFile
-import org.matrix.vector.util.Utils
-import org.matrix.vector.ipc.IFrameworkService
 import org.matrix.vector.impl.di.VectorBootstrap
 import org.matrix.vector.impl.hookers.*
 import org.matrix.vector.impl.hooks.VectorHookBuilder
+import org.matrix.vector.ipc.IFrameworkService
+import org.matrix.vector.util.Utils
 
 /**
  * Modern framework initialization and bootstrap sequence. Deploys interceptors into the ART runtime
@@ -29,14 +30,44 @@ object VectorStartup {
 
     /**
      * Registers a pre-built [LoadedApk] whose constructor ran before the hooks were installed -- the
-     * LSPatch rootless target being the one case. Once tracked, [LoadedApkCreateAppFactoryHooker] and
-     * [LoadedApkCreateCLHooker] dispatch its `onPackageLoaded`/`onPackageReady` (and legacy
-     * `handleLoadPackage`) exactly once when its class loader is realized, with `onPackageLoaded`
-     * running *before* the app's `AppComponentFactory` static initializer.
+     * LSPatch rootless target being the one case. Once tracked,
+     * [LoadedApkCreateAppFactoryHooker] and [LoadedApkCreateCLHooker] dispatch its
+     * `onPackageLoaded`/`onPackageReady` (and legacy `handleLoadPackage`) exactly once when its
+     * class loader is realized, with `onPackageLoaded` running *before* the app's
+     * `AppComponentFactory` static initializer.
      */
     @JvmStatic
     fun trackLoadedApk(loadedApk: Any) {
         LoadedApkTracker.activeApks.add(loadedApk)
+    }
+
+    private fun canLoadSystemServer(classLoader: ClassLoader?): Boolean =
+        classLoader != null &&
+            runCatching { Class.forName("com.android.server.SystemServer", false, classLoader) }
+                .isSuccess
+
+    internal fun resolveSystemServerClassLoader(): ClassLoader? {
+        val activityService: IBinder? = ServiceManager.getService("activity")
+        val activityClassLoader = activityService?.javaClass?.classLoader
+        if (canLoadSystemServer(activityClassLoader)) {
+            return activityClassLoader
+        }
+
+        val contextClassLoader = Thread.currentThread().contextClassLoader
+        if (canLoadSystemServer(contextClassLoader)) {
+            return contextClassLoader
+        }
+
+        if (activityClassLoader != null) {
+            Utils.logW(
+                "Late system server injection: SystemServer class not resolvable; " +
+                    "falling back to activity service ClassLoader"
+            )
+            return activityClassLoader
+        }
+
+        Utils.logW("Late system server injection: unable to resolve system_server ClassLoader")
+        return null
     }
 
     @JvmStatic
@@ -91,35 +122,33 @@ object VectorStartup {
 
         // Late System Server Injection
         if (systemServerStarted) {
-            val activityService: IBinder? = android.os.ServiceManager.getService("activity")
-            if (activityService != null) {
-                val classLoader = activityService.javaClass.classLoader
-                if (classLoader != null) {
-                    // Manually trigger the routines that the hooks normally would
-                    HandleSystemServerProcessHooker.initSystemServer(classLoader, isLate = true)
+            val classLoader = resolveSystemServerClassLoader()
+            if (classLoader != null) {
+                // Manually trigger the routines that the hooks normally would
+                HandleSystemServerProcessHooker.initSystemServer(classLoader, isLate = true)
 
-                    // ActivityThread.attach ran before we were injected, so AppAttachHooker will
-                    // never fire here and nothing else instantiates modules. Without this,
-                    // dispatchSystemServerLoaded below would notify an empty module set.
-                    val activityThread = ActivityThread.currentActivityThread()
-                    if (activityThread != null) {
-                        VectorBootstrap.withLegacy { it.loadModules(activityThread) }
-                    } else {
-                        Utils.logW(
-                            "Late system server injection: no current ActivityThread, modules cannot be loaded"
-                        )
-                    }
-
-                    // Say plainly what this is. onSystemServerStarting is documented as "system
-                    // server is ready to start critical services", which is no longer true here -
-                    // the services are already running. Modules that key off it should treat a
-                    // late dispatch as best effort.
+                // ActivityThread.attach ran before we were injected, so AppAttachHooker will
+                // never fire here and nothing else instantiates modules. Without this,
+                // dispatchSystemServerLoaded below would notify an empty module set.
+                val activityThread = ActivityThread.currentActivityThread()
+                if (activityThread != null) {
+                    VectorBootstrap.withLegacy { it.loadModules(activityThread) }
+                } else {
                     Utils.logW(
-                        "Late system server injection: dispatching onSystemServerStarting after " +
-                            "system server has already started; critical services are live"
+                        "Late system server injection: no current ActivityThread, " +
+                            "modules cannot be loaded"
                     )
-                    StartBootstrapServicesHooker.dispatchSystemServerLoaded(classLoader)
                 }
+
+                // Say plainly what this is. onSystemServerStarting is documented as "system
+                // server is ready to start critical services", which is no longer true here -
+                // the services are already running. Modules that key off it should treat a
+                // late dispatch as best effort.
+                Utils.logW(
+                    "Late system server injection: dispatching onSystemServerStarting after " +
+                        "system server has already started; critical services are live"
+                )
+                StartBootstrapServicesHooker.dispatchSystemServerLoaded(classLoader)
             }
         }
     }

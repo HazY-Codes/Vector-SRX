@@ -1,5 +1,6 @@
 #include "assistant.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -53,7 +54,7 @@ bool MatchesAnyMountDir(std::string_view path) {
 }
 
 // Checks whether an overlay super_options string references any hidden mount directory
-// in lowerdir (colon-separated), upperdir, or workdir.
+// in lowerdir/lowerdir+/datadir+ (single or colon-separated), upperdir, or workdir.
 bool OverlayUsesHiddenDir(std::string_view super_opts) {
     size_t pos = 0;
     while (pos < super_opts.size()) {
@@ -69,7 +70,7 @@ bool OverlayUsesHiddenDir(std::string_view super_opts) {
 
         if (key == "upperdir" || key == "workdir") {
             if (MatchesAnyMountDir(val)) return true;
-        } else if (key == "lowerdir") {
+        } else if (key == "lowerdir" || key == "lowerdir+" || key == "datadir+") {
             size_t seg_pos = 0;
             while (seg_pos < val.size()) {
                 size_t colon = val.find(':', seg_pos);
@@ -108,25 +109,54 @@ bool ParseMountInfoLine(std::string_view line, MountEntry &out) {
     return true;
 }
 
-std::unordered_map<std::string, std::string> BuildDeviceRootMap(
+std::unordered_map<std::string, std::vector<std::string>> BuildDeviceRootMap(
     const std::vector<MountEntry> &entries) {
-    std::unordered_map<std::string, std::string> map;
+    std::unordered_map<std::string, std::vector<std::string>> map;
     for (const auto &entry : entries) {
-        if (entry.root == "/") {
-            map[entry.device] = entry.mount_point;
+        if (entry.root != "/") continue;
+        auto &roots = map[entry.device];
+        if (std::find(roots.begin(), roots.end(), entry.mount_point) == roots.end()) {
+            roots.push_back(entry.mount_point);
         }
     }
     return map;
 }
 
-std::string ResolveTrueRoot(const MountEntry &entry,
-                            const std::unordered_map<std::string, std::string> &device_roots) {
+std::vector<std::string> ResolveTrueRoots(
+    const MountEntry &entry,
+    const std::unordered_map<std::string, std::vector<std::string>> &device_roots) {
+    std::vector<std::string> out;
+    auto append_unique = [&out](std::string candidate) {
+        if (std::find(out.begin(), out.end(), candidate) == out.end()) {
+            out.push_back(std::move(candidate));
+        }
+    };
+
     auto it = device_roots.find(entry.device);
-    if (it != device_roots.end() && it->second != "/") {
-        if (entry.root == "/") return it->second;
-        return it->second + entry.root;
+    if (it != device_roots.end()) {
+        for (const auto &mount_point : it->second) {
+            if (mount_point == "/") {
+                append_unique(entry.root);
+            } else if (entry.root == "/") {
+                append_unique(mount_point);
+            } else if (!entry.root.empty() && entry.root.front() == '/') {
+                append_unique(mount_point + entry.root);
+            } else {
+                append_unique(mount_point + "/" + entry.root);
+            }
+        }
     }
-    return entry.root;
+    if (out.empty()) {
+        append_unique(entry.root);
+    }
+    return out;
+}
+
+std::string ResolveTrueRoot(
+    const MountEntry &entry,
+    const std::unordered_map<std::string, std::vector<std::string>> &device_roots) {
+    const auto roots = ResolveTrueRoots(entry, device_roots);
+    return roots.empty() ? entry.root : roots.front();
 }
 
 bool ShouldUnmount(const MountEntry &entry, std::string_view true_root) {
@@ -140,6 +170,12 @@ bool ShouldUnmount(const MountEntry &entry, std::string_view true_root) {
     return false;
 }
 
+bool ShouldUnmount(const MountEntry &entry, const std::vector<std::string> &true_roots) {
+    if (true_roots.empty()) return ShouldUnmount(entry, entry.root);
+    return std::any_of(true_roots.begin(), true_roots.end(),
+                       [&](std::string_view root) { return ShouldUnmount(entry, root); });
+}
+
 void UnmountRootMounts() {
     std::ifstream f("/proc/self/mountinfo");
     std::vector<MountEntry> entries;
@@ -150,8 +186,8 @@ void UnmountRootMounts() {
     }
     const auto device_roots = BuildDeviceRootMap(entries);
     for (auto it = entries.rbegin(); it != entries.rend(); ++it) {
-        const auto true_root = ResolveTrueRoot(*it, device_roots);
-        if (!ShouldUnmount(*it, true_root)) continue;
+        const auto true_roots = ResolveTrueRoots(*it, device_roots);
+        if (!ShouldUnmount(*it, true_roots)) continue;
         if (umount2(it->mount_point.c_str(), MNT_DETACH) == 0) {
             ASSIST_LOGD("assistant: detached {}", it->mount_point);
         } else {
