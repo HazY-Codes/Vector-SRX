@@ -3,22 +3,23 @@ name: Core
 on:
   workflow_dispatch:
   push:
-    branches: [ master ]
+    branches: [ main ]
     tags: [ v* ]
   pull_request:
   merge_group:
 
 concurrency:
   group: core-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/tags/v') }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v') }}
 
 jobs:
   build:
-    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release Vector')) }}
-    runs-on: ubuntu-latest
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Vector')) }}
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
       VECTOR_BUILD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
       VECTOR_BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
@@ -39,7 +40,7 @@ jobs:
           python3 manager/tools/check_translations.py daemon/src/main/res
 
       - name: Write key
-        if: ${{ ( github.event_name != 'pull_request' && github.ref == 'refs/heads/master' ) || github.ref_type == 'tag' }}
+        if: ${{ ( github.event_name != 'pull_request' && github.ref == 'refs/heads/main' ) || github.ref_type == 'tag' }}
         env:
           KEY_STORE: ${{ secrets.KEY_STORE }}
           KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
@@ -56,6 +57,12 @@ jobs:
             echo "No signing secret on this fork; building unsigned."
             exit 0
           fi
+          for var in KEY_STORE_PASSWORD ALIAS KEY_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              echo "::error::$var is empty while KEY_STORE is set on ${{ github.ref }}."
+              exit 1
+            fi
+          done
           {
             echo "androidStorePassword=$KEY_STORE_PASSWORD"
             echo "androidKeyAlias=$ALIAS"
@@ -76,7 +83,6 @@ jobs:
       - name: Configure Gradle properties
         run: |
           echo 'org.gradle.parallel=true' >> ~/.gradle/gradle.properties
-          echo 'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8 -XX:+UseParallelGC' >> ~/.gradle/gradle.properties
 
       - name: Setup ninja
         run: |
@@ -99,13 +105,19 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
+      # Drop the SDK's bundled CMake so AGP uses the runner's system CMake, which
+      # brings the system Ninja (>= 1.11) that C++20 modules need; the SDK's
+      # CMake ships Ninja 1.10.2, too old to scan modules.
       - name: Remove Android's cmake
         shell: bash
-        run: rm -rf $ANDROID_HOME/cmake
+        run: rm -rf "${ANDROID_HOME:?}/cmake"
 
       - name: Build with Gradle
         run: |
           ./gradlew zipAll
+
+      - name: Run host verification suite
+        run: python3 tests/verify_local.py --offline
 
       - name: Prepare artifact
         if: success()
@@ -173,8 +185,8 @@ jobs:
       - name: Publish canary prerelease
         if: >-
           success() &&
-          (github.event_name == 'workflow_dispatch' ||
-           (github.event_name == 'push' && github.ref == 'refs/heads/master'))
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_CODE: ${{ steps.prepareArtifact.outputs.versionCode }}
@@ -192,7 +204,7 @@ jobs:
 
           Built from [\`${short}\`](${COMMIT_URL}) by [run ${{ github.run_id }}](${RUN_URL}).
 
-          This is a canary build of \`master\` for **Vector-SRX**.
+          This is a canary build of \`main\` for **Vector-SRX**.
 
           | Build | Use it when |
           | :-- | :-- |
@@ -215,8 +227,8 @@ jobs:
       - name: Keep only the five most recent canaries
         if: >-
           success() &&
-          (github.event_name == 'workflow_dispatch' ||
-           (github.event_name == 'push' && github.ref == 'refs/heads/master'))
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

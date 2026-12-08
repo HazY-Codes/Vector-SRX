@@ -113,6 +113,8 @@ androidComponents {
                 )
                 into(tempModuleDir)
                 from("${rootProject.projectDir}/README.md")
+                from("${rootProject.projectDir}/LICENSE")
+                from("${rootProject.projectDir}/NOTICE.md")
                 from("$projectDir/module") { exclude("module.prop", "action.sh", "daemon") }
                 from("$projectDir/module") {
                     include("module.prop")

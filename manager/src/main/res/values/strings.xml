@@ -369,7 +369,7 @@
     <string name="canary_open_actions">Open on GitHub</string>
     <string name="canary_none">No canary builds published yet.</string>
     <string name="canary_what_title">What a canary is</string>
-    <string name="canary_what_body">The current state of master, built and checked by CI and nothing else. Fixes land here days or weeks before they reach a release.</string>
+    <string name="canary_what_body">The current state of main, built and checked by CI and nothing else. Fixes land here days or weeks before they reach a release.</string>
     <!-- %1$d is how many canaries CI keeps -->
     <string name="canary_keep_body">The newest %1$d are kept, and any build page can move you between them or back to the last release. Nothing here is a one-way door.</string>
     <plurals name="canary_since_commits">
@@ -397,7 +397,7 @@
     <string name="home_resting">Taking a rest — saved activity. Pull to refresh.</string>
     <string name="report_title">Before you report</string>
     <string name="report_step_canary">Try the latest canary first</string>
-    <string name="report_step_canary_body">It may already be fixed, and a debug build is what maintainers need to help you. Stay on master — pull-request builds are unstable.</string>
+    <string name="report_step_canary_body">It may already be fixed, and a debug build is what maintainers need to help you. Stay on main — pull-request builds are unstable.</string>
     <string name="report_step_zygisk">Not on Magisk? Update Zygisk</string>
     <string name="report_step_zygisk_body">Flash the latest Zygisk implementation, in its debug build if one exists.</string>
     <string name="report_step_logs">Attach logs</string>
@@ -409,7 +409,7 @@
     <string name="report_saved_to">Saved to %1$s</string>
     <string name="report_see_guide">Full guide in issue</string>
     <string name="report_root_refused">Root refused. Allow Vector in your root manager, then try again%1$s</string>
-    <string name="home_custom_build">Custom build — ahead of master</string>
+    <string name="home_custom_build">Custom build — ahead of main</string>
     <string name="language_title">Language</string>
     <string name="language_system">System default</string>
     <string name="language_system_summary">Follow the language your phone is set to</string>

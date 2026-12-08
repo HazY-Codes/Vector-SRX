@@ -26,7 +26,7 @@ abstract class GitCommitCountValueSource : ValueSource<String, ValueSourceParame
     @get:Inject abstract val execOperations: ExecOperations
 
     override fun obtain(): String {
-        for (ref in listOf("refs/remotes/origin/master", "HEAD")) {
+        for (ref in listOf("refs/remotes/origin/main", "HEAD")) {
             val output = ByteArrayOutputStream()
             val result = execOperations.exec {
                 commandLine("git", "rev-list", "--count", ref)
@@ -65,8 +65,8 @@ abstract class GitLatestTagValueSource : ValueSource<String, ValueSourceParamete
 /**
  * Which build this is, in one string: what commit it came from and where it was built.
  *
- * The version code is the commit count on origin/master, so every branch build carries master's
- * number: a build flashed from a feature branch and one flashed from master both report "v2.0
+ * The version code is the commit count on origin/main, so every branch build carries main's
+ * number: a build flashed from a feature branch and one flashed from main both report "v2.0
  * (3052)" and cannot be told apart on the device. That is not hypothetical — it cost a real
  * investigation to establish which of the two was installed.
  *
@@ -116,7 +116,7 @@ abstract class GitLatestTagValueSource : ValueSource<String, ValueSourceParamete
  * apart.
  *
  * The dirty check is deliberately not applied on CI. The workflow's own "Write key" step appends
- * the signing credentials to the tracked `gradle.properties` before Gradle starts, so every master
+ * the signing credentials to the tracked `gradle.properties` before Gradle starts, so every main
  * and tag build reports a modified tree — every published canary has said `-dirty` for that reason
  * and no other, which sent at least one user looking for a fault that was not there (#815).
  *
@@ -232,6 +232,10 @@ val androidMinSdkVersion = 27
 // point the build at their own without forking the script.
 val androidBuildToolsVersion = (findProperty("androidBuildToolsVersion") as String?) ?: "37.0.0"
 val androidCompileSdkVersion = (findProperty("androidCompileSdkVersion") as String?)?.toInt() ?: 37
+// Compose material3 1.5.0 requires compiling against API 37.1 or newer.
+val androidCompileSdkMinorVersion =
+    (findProperty("androidCompileSdkMinorVersion") as String?)?.toIntOrNull()
+        ?: if (androidCompileSdkVersion >= 37) 2 else null
 val androidCompileNdkVersion = (findProperty("androidNdkVersion") as String?) ?: "30.0.16248370"
 val androidSourceCompatibility = JavaVersion.VERSION_21
 val androidTargetCompatibility = JavaVersion.VERSION_21
@@ -256,6 +260,8 @@ extra.set("androidBuildToolsVersion", androidBuildToolsVersion)
 
 extra.set("androidCompileSdkVersion", androidCompileSdkVersion)
 
+extra.set("androidCompileSdkMinorVersion", androidCompileSdkMinorVersion)
+
 extra.set("androidCompileNdkVersion", androidCompileNdkVersion)
 
 extra.set("androidSourceCompatibility", androidSourceCompatibility)
@@ -266,6 +272,7 @@ subprojects {
     plugins.withType(AndroidBasePlugin::class.java) {
         extensions.configure(CommonExtension::class.java) {
             compileSdk = androidCompileSdkVersion
+            compileSdkMinor = androidCompileSdkMinorVersion
             ndkVersion = androidCompileNdkVersion
             buildToolsVersion = androidBuildToolsVersion
 
