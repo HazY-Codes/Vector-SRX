@@ -1,11 +1,11 @@
 [versions]
 agp = "9.5.3"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 okhttp = "5.5.1"
 ktfmt = "0.29.0"
 coroutines = "1.11.0"
 lifecycle = "2.11.0"
-coil = "3.6.3"
+coil = "3.7.0"
 # Material 3 Expressive is not in any stable material3 release; the expressive
 # APIs graduate through the 1.5.0 line, which has reached rc. Pinned explicitly
 # OVER the Compose BOM, which resolves material3 to 1.4.0.
@@ -13,11 +13,11 @@ coil = "3.6.3"
 # This pin also decides compose-ui and compose-foundation: material3 names its
 # own minimum for them and Gradle takes whichever is higher, the BOM's or this
 # one's. Check what a material3 bump brings with it.
-m3 = "1.5.0-rc01"
+m3 = "1.6.0-alpha02"
 nav3 = "1.2.1"
 navigationevent = "1.2.0"
 # Governs every androidx.compose.* artifact below; none of them pin a version.
-compose-bom = "2026.09.00"
+compose-bom = "2026.12.00"
 
 [plugins]
 agp-lib = { id = "com.android.library", version.ref = "agp" }
