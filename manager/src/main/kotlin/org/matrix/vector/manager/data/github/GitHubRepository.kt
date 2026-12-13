@@ -146,7 +146,9 @@ class GitHubRepository(
                 // so it is appended every time and the duplicates resolved on read.
                 archive.append(fresh.rawCommits)
                 val repo = fresh.repo ?: readRepo() ?: previous?.repo
-                val total = if (fresh.totalCommits > 0) fresh.totalCommits else previous?.totalCommits ?: 0L
+                val total =
+                    if (fresh.totalCommits > 0) fresh.totalCommits
+                    else previous?.totalCommits ?: 0L
                 runCatching {
                         snapshotFile.writeText(
                             json.encodeToString(Snapshot(total, fresh.rawCommits, repo))
@@ -579,7 +581,9 @@ class GitHubRepository(
         // automation is not a contributor.
         val contributors =
             commits
-                .flatMap { commit -> commit.authors.map { person -> person to commit.epochSeconds } }
+                .flatMap { commit ->
+                    commit.authors.map { person -> person to commit.epochSeconds }
+                }
                 .filterNot { (person, _) -> person.isBot }
                 .groupBy { (person, _) -> person.login.lowercase() }
                 .map { (_, entries) ->
@@ -643,7 +647,9 @@ class GitHubRepository(
      */
     private fun coAuthors(message: String, freshness: Freshness): List<CommitPerson> =
         CO_AUTHOR.findAll(message)
-            .map { match -> person(match.groupValues[1].trim(), match.groupValues[2].trim(), freshness) }
+            .map { match ->
+                person(match.groupValues[1].trim(), match.groupValues[2].trim(), freshness)
+            }
             .toList()
 
     /**
@@ -940,7 +946,7 @@ class GitHubRepository(
          */
         const val CANARY_URL =
             "$REPO_URL/actions/workflows/core.yml" +
-                "?query=event%3Apush+branch%3Amaster+is%3Acompleted"
+                "?query=event%3Apush+branch%3Amain+is%3Acompleted"
         private const val CANARY_TAG_PREFIX = "canary-"
 
         /** What this product's own release zips are called. */
@@ -991,7 +997,6 @@ class GitHubRepository(
         private const val REVALIDATE_MINUTES = 30L
 
         private val PR_SUFFIX = Regex("""\(#(\d+)\)\s*$""")
-
 
         private val LAST_PAGE = Regex("""[?&]page=(\d+)>;\s*rel="last"""")
 

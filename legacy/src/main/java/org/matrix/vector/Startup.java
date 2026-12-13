@@ -13,8 +13,13 @@ public class Startup {
 
     public static void bootstrapXposed(boolean systemServerStarted) {
         try {
-            VectorStartup.bootstrap(XposedInit.startsSystemServer, systemServerStarted);
-            XposedInit.loadLegacyModules();
+            if (systemServerStarted) {
+                XposedInit.loadLegacyModules();
+                VectorStartup.bootstrap(XposedInit.startsSystemServer, true);
+            } else {
+                VectorStartup.bootstrap(XposedInit.startsSystemServer, false);
+                XposedInit.loadLegacyModules();
+            }
         } catch (Throwable t) {
             Utils.logE("Error during framework initialization", t);
         }

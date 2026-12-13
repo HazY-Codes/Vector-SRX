@@ -38,8 +38,8 @@ android {
     buildConfigField("int", "MANAGER_INJECTED_UID", """$injectedPackageUid""")
     buildConfigField("String", "VERSION_NAME", """"${versionNameProvider.get()}"""")
     buildConfigField("long", "VERSION_CODE", versionCodeProvider.get())
-    // The version code is the commit count on origin/master, so it is identical for a branch
-    // build and a master build. The hash is what tells a bug report which one it came from.
+    // The version code is the commit count on origin/main, so it is identical for a branch
+    // build and a main build. The hash is what tells a bug report which one it came from.
     buildConfigField("String", "VERSION_HASH", """"${versionHashProvider.get()}"""")
 
     val cliToken = UUID.randomUUID()

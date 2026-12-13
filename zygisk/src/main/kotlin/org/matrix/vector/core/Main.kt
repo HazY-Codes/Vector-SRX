@@ -2,16 +2,15 @@ package org.matrix.vector.core
 
 import android.os.IBinder
 import android.os.Process
-import org.matrix.vector.ipc.IFrameworkService
-import org.matrix.vector.util.Log
-import org.matrix.vector.util.Utils
 import org.matrix.vector.BuildConfig
 import org.matrix.vector.GrapheneDclHooker
 import org.matrix.vector.ParasiticManagerHooker
 import org.matrix.vector.ParasiticManagerSystemHooker
 import org.matrix.vector.Startup
 import org.matrix.vector.impl.core.VectorServiceClient
-import org.matrix.vector.impl.hookers.HandleSystemServerProcessHooker
+import org.matrix.vector.ipc.IFrameworkService
+import org.matrix.vector.util.Log
+import org.matrix.vector.util.Utils
 
 /** Main entry point for the Java-side loader, invoked via JNI from the Vector Zygisk module. */
 object Main {
@@ -35,30 +34,19 @@ object Main {
         appDir: String?,
         binder: IBinder,
     ) {
-        // Initialize system-specific resolution hooks if in system_server
+        // Register the system_server callback before bootstrapXposed can drive initSystemServer.
         if (isSystem) {
             ParasiticManagerSystemHooker.start()
-            // Exempt the manager host from GrapheneOS DCL restriction; no-op on other systems.
-            GrapheneDclHooker.start()
-
-            // Late injection: system_server already started, so the bootstrap hook never fires.
-            // VectorStartup.bootstrap covers module dispatch; it needs the system-server hooker
-            // initialized first, and every path that can get here late (late-load root, a daemon
-            // restart injecting into a running system_server) must drive it by hand.
-            if (isLateInject) {
-                val cl = Thread.currentThread().contextClassLoader
-                if (cl != null) {
-                    HandleSystemServerProcessHooker.initSystemServer(cl, isLate = true)
-                    Utils.logI("Late-injection: initialized system server hooks manually")
-                } else {
-                    Utils.logW("Late-injection: no context ClassLoader; system server hooks skipped")
-                }
-            }
         }
 
         // Initialize Xposed bridge components
         val appService = IFrameworkService.Stub.asInterface(binder)
         Startup.initXposed(isSystem, niceName, appDir, appService)
+
+        if (isSystem) {
+            // Exempt the manager host from GrapheneOS DCL restriction; no-op on other systems.
+            GrapheneDclHooker.start()
+        }
 
         // Configure logging levels from the service client
         runCatching { Log.muted = VectorServiceClient.isLogMuted }

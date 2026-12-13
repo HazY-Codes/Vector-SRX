@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="system" data-dynamic-color="true">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Vector-SRX</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="stylesheet" href="styles.css">
+  <script src="theme.js"></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="u-shell">
+    <header class="u-topbar">
+      <div class="u-brand">
+        <svg class="u-brand-icon" viewBox="0 0 48 48" width="28" height="28" fill="none" aria-hidden="true">
+          <path d="M4 11H10.5L14.5 23H7.5L4 11Z" fill="#93b7ff"/>
+          <path d="M44 11H37.5L33.5 23H40.5L44 11Z" fill="#2b5ac2"/>
+          <path d="M14 11H21L24 25V41L18.2 29.5L14 11Z" fill="#2b5ac2"/>
+          <path d="M34 11H27L24 25V41L29.8 29.5L34 11Z" fill="#93b7ff"/>
+          <path d="M24 6.5L27.2 11.5L24 16.5L20.8 11.5L24 6.5Z" fill="currentColor"/>
+        </svg>
+        <h1 class="u-brand-title">Vector-SRX</h1>
+      </div>
+
+      <div class="u-topbar-actions">
+        <button
+          id="btn-theme-cycle"
+          type="button"
+          class="u-theme-cycle-btn"
+          data-theme-cycle
+          aria-label="Theme: Follow System. Tap to switch to Light."
+          title="Theme: Follow System"
+        >
+          <svg data-theme-icon="system" class="u-icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M12 3v18"/>
+            <path d="M12 7l5 5-5 5"/>
+          </svg>
+          <svg data-theme-icon="light" class="u-icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+          <svg data-theme-icon="dark" class="u-icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+          </svg>
+        </button>
+
+        <button
+          id="btn-refresh"
+          type="button"
+          class="u-icon-btn"
+          aria-label="Refresh status and telemetry"
+          title="Refresh"
+        >
+          <svg id="refresh-icon" class="u-icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+            <polyline points="21 3 21 9 15 9"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <!-- ==================== HOME TAB ==================== -->
+      <section id="tab-home" class="u-tab-panel" data-tab-panel="home" role="tabpanel" aria-labelledby="nav-home">
+        <article id="hero-banner" class="u-hero-banner" aria-live="polite">
+          <svg id="hero-icon-ok" class="u-hero-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+          <svg id="hero-icon-warn" class="u-hero-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            <line x1="12" y1="9" x2="12" y2="13"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+          <svg id="hero-icon-err" class="u-hero-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="15" y1="9" x2="9" y2="15"/>
+            <line x1="9" y1="9" x2="15" y2="15"/>
+          </svg>
+
+          <div class="u-hero-content">
+            <div class="u-hero-title-row">
+              <span id="hero-status-title">Checking Vector-SRX…</span>
+            </div>
+            <div class="u-hero-badges">
+              <span id="badge-api" class="u-badge">API --</span>
+              <span id="badge-zygisk" class="u-badge">Zygisk --</span>
+              <span id="badge-assistant" class="u-badge">Assistant Off</span>
+              <span id="badge-shadow" class="u-badge">Shadow --</span>
+            </div>
+            <div id="hero-subtitle" class="u-hero-subtitle">Module zygisk_vector • Initializing telemetry…</div>
+          </div>
+        </article>
+
+        <div class="u-kpi-grid" aria-label="Framework metrics">
+          <div class="u-kpi-tile">
+            <div class="u-kpi-label">Enabled Modules</div>
+            <div id="kpi-modules-value" class="u-kpi-value">--</div>
+          </div>
+          <div class="u-kpi-tile">
+            <div class="u-kpi-label">API Version</div>
+            <div id="kpi-api-value" class="u-kpi-value">--</div>
+          </div>
+          <div class="u-kpi-tile">
+            <div class="u-kpi-label">Daemon PID</div>
+            <div id="kpi-pid-value" class="u-kpi-value">--</div>
+          </div>
+          <div class="u-kpi-tile">
+            <div class="u-kpi-label">Assistant</div>
+            <div id="kpi-assistant-value" class="u-kpi-value">Off</div>
+          </div>
+        </div>
+
+        <section class="u-section-group" aria-labelledby="home-actions-heading">
+          <h2 id="home-actions-heading" class="u-section-label">Actions</h2>
+          <div class="u-outlined-card">
+            <button id="btn-open-manager" type="button" class="u-settings-row u-row-action">
+              <svg class="u-icon-24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="4"/>
+                <path d="M9 15l6-6"/>
+                <path d="M10 9h5v5"/>
+              </svg>
+              <div class="u-settings-body">
+                <div class="u-settings-title">Open Vector Manager</div>
+                <div class="u-settings-desc">Launch the Vector-SRX Manager UI via module action hook</div>
+              </div>
+              <svg class="u-icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"/>
+              </svg>
+            </button>
+
+            <button id="btn-soft-reboot" type="button" class="u-settings-row u-row-action">
+              <svg class="u-icon-24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M23 4v6h-6"/>
+                <path d="M1 20v-6h6"/>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+              </svg>
+              <div class="u-settings-body">
+                <div class="u-settings-title">Soft-Reboot Recovery</div>
+                <div class="u-settings-desc">Clean stale dex2oat mounts and restart vectord cleanly</div>
+              </div>
+              <svg class="u-icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"/>
+              </svg>
+            </button>
+          </div>
+        </section>
+
+        <section class="u-section-group" aria-labelledby="home-env-heading">
+          <h2 id="home-env-heading" class="u-section-label">Environment</h2>
+          <div class="u-telemetry-card">
+            <div class="u-telemetry-row">
+              <svg class="u-icon-24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+              </svg>
+              <div>
+                <div class="u-telemetry-key">Module Build</div>
+                <div id="env-module-build" class="u-telemetry-val">--</div>
+              </div>
+            </div>
+
+            <div class="u-telemetry-row">
+              <svg class="u-icon-24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="6" y="2" width="12" height="20" rx="2"/>
+                <line x1="12" y1="18" x2="12.01" y2="18"/>
+              </svg>
+              <div>
+                <div class="u-telemetry-key">Android / SDK</div>
+                <div id="env-android-sdk" class="u-telemetry-val">--</div>
+              </div>
+            </div>
+
+            <div class="u-telemetry-row">
+              <svg class="u-icon-24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="4" y="4" width="16" height="16" rx="2"/>
+                <rect x="9" y="9" width="6" height="6"/>
+                <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/>
+              </svg>
+              <div>
+                <div class="u-telemetry-key">Kernel</div>
+                <div id="env-kernel" class="u-telemetry-val">--</div>
+              </div>
+            </div>
+
+            <div class="u-telemetry-row">
+              <svg class="u-icon-24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="16 18 22 12 16 6"/>
+                <polyline points="8 6 2 12 8 18"/>
+              </svg>
+              <div>
+                <div class="u-telemetry-key">ABI</div>
+                <div id="env-abi" class="u-telemetry-val">--</div>
+              </div>
+            </div>
+
+            <div class="u-telemetry-row">
+              <svg class="u-icon-24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2l7 4v6c0 5-3.5 9.74-7 10-3.5-.26-7-5-7-10V6l7-4z"/>
+              </svg>
+              <div>
+                <div class="u-telemetry-key">Root / Zygisk</div>
+                <div id="env-root-zygisk" class="u-telemetry-val">--</div>
+              </div>
+            </div>
+
+            <div class="u-telemetry-row">
+              <svg class="u-icon-24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z"/>
+                <path d="M3 12l9 4.5 9-4.5"/>
+                <path d="M3 16.5L12 21l9-4.5"/>
+              </svg>
+              <div>
+                <div class="u-telemetry-key">Resource-Cache Shadow</div>
+                <div id="env-shadow" class="u-telemetry-val">--</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <!-- ==================== MODULES TAB ==================== -->
+      <section id="tab-modules" class="u-tab-panel" data-tab-panel="modules" role="tabpanel" aria-labelledby="nav-modules" hidden>
+        <div class="u-toolbar">
+          <input
+            id="modules-search"
+            type="search"
+            class="u-search-input"
+            placeholder="Search modules by package name…"
+            aria-label="Search modules"
+          >
+          <div class="u-segmented" role="group" aria-label="Filter modules">
+            <button type="button" data-module-filter="all" aria-pressed="true">All</button>
+            <button type="button" data-module-filter="enabled" aria-pressed="false">Enabled</button>
+            <button type="button" data-module-filter="disabled" aria-pressed="false">Disabled</button>
+          </div>
+        </div>
+
+        <section class="u-section-group" aria-labelledby="modules-list-heading">
+          <h2 id="modules-list-heading" class="u-section-label">Installed Xposed Modules</h2>
+          <div id="modules-list-card" class="u-outlined-card">
+            <div class="u-empty-state">Loading installed modules…</div>
+          </div>
+        </section>
+      </section>
+
+      <!-- ==================== LOGS TAB ==================== -->
+      <section id="tab-logs" class="u-tab-panel" data-tab-panel="logs" role="tabpanel" aria-labelledby="nav-logs" hidden>
+        <div class="u-toolbar">
+          <div class="u-segmented" role="group" aria-label="Log source">
+            <button type="button" data-log-source="framework" aria-pressed="true">Framework</button>
+            <button type="button" data-log-source="verbose" aria-pressed="false">Verbose</button>
+            <button type="button" data-log-source="boot" aria-pressed="false">Boot Log</button>
+          </div>
+
+          <input
+            id="logs-search"
+            type="search"
+            class="u-search-input"
+            placeholder="Filter log lines…"
+            aria-label="Filter log lines"
+          >
+
+          <div class="u-action-bar">
+            <button id="btn-log-refresh" type="button" class="u-btn u-btn-tonal">Refresh</button>
+            <button id="btn-log-copy" type="button" class="u-btn u-btn-outlined">Copy</button>
+            <button id="btn-log-clear" type="button" class="u-btn u-btn-danger-outlined">Clear</button>
+          </div>
+        </div>
+
+        <pre id="log-output" class="u-log-viewer" aria-live="off">Select Logs to inspect framework output…</pre>
+      </section>
+
+      <!-- ==================== SETTINGS TAB ==================== -->
+      <section id="tab-settings" class="u-tab-panel" data-tab-panel="settings" role="tabpanel" aria-labelledby="nav-settings" hidden>
+        <section class="u-section-group" aria-labelledby="settings-framework-heading">
+          <h2 id="settings-framework-heading" class="u-section-label">Framework</h2>
+          <div class="u-outlined-card">
+            <div class="u-settings-row">
+              <svg class="u-icon-24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                <path d="M12 8v4M12 16h.01"/>
+              </svg>
+              <div class="u-settings-body">
+                <div class="u-settings-title">Zygisk-Assistant Root-Mount Hiding</div>
+                <div class="u-settings-desc">Opt-in denylist mount isolation via /data/adb/vector/assistant</div>
+              </div>
+              <button
+                id="switch-assistant"
+                type="button"
+                class="u-switch"
+                role="switch"
+                aria-checked="false"
+                aria-label="Toggle Zygisk-Assistant Root-Mount Hiding"
+              ></button>
+            </div>
+
+            <div class="u-settings-row">
+              <svg class="u-icon-24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+              </svg>
+              <div class="u-settings-body">
+                <div class="u-settings-title">Status Notification</div>
+                <div class="u-settings-desc">Display persistent Vector-SRX framework notification</div>
+              </div>
+              <button
+                id="switch-status-notification"
+                type="button"
+                class="u-switch"
+                role="switch"
+                aria-checked="false"
+                aria-label="Toggle Status Notification"
+              ></button>
+            </div>
+
+            <div class="u-settings-row">
+              <svg class="u-icon-24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+                <line x1="16" y1="13" x2="8" y2="13"/>
+                <line x1="16" y1="17" x2="8" y2="17"/>
+              </svg>
+              <div class="u-settings-body">
+                <div class="u-settings-title">Verbose Daemon Logging</div>
+                <div class="u-settings-desc">Record extended vectord and Zygisk diagnostic logs</div>
+              </div>
+              <button
+                id="switch-verbose-log"
+                type="button"
+                class="u-switch"
+                role="switch"
+                aria-checked="false"
+                aria-label="Toggle Verbose Daemon Logging"
+              ></button>
+            </div>
+          </div>
+        </section>
+
+        <section class="u-section-group" aria-labelledby="settings-appearance-heading">
+          <h2 id="settings-appearance-heading" class="u-section-label">Appearance</h2>
+          <div class="u-outlined-card">
+            <div class="u-settings-row">
+              <div class="u-settings-body">
+                <div class="u-settings-title">Theme Mode</div>
+                <div class="u-settings-desc">Follow system theme or lock Light / Dark palette</div>
+                <div class="u-segmented" role="group" aria-label="Theme mode">
+                  <button type="button" data-theme-option="system" aria-pressed="true">System</button>
+                  <button type="button" data-theme-option="light" aria-pressed="false">Light</button>
+                  <button type="button" data-theme-option="dark" aria-pressed="false">Dark</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="u-settings-row">
+              <svg class="u-icon-24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="13.5" cy="6.5" r="1.5"/>
+                <circle cx="17.5" cy="10.5" r="1.5"/>
+                <circle cx="8.5" cy="7.5" r="1.5"/>
+                <circle cx="6.5" cy="12.5" r="1.5"/>
+                <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.12a1.64 1.64 0 0 1 1.67-1.67h1.99A5.57 5.57 0 0 0 22 10.8C22 5.95 17.5 2 12 2z"/>
+              </svg>
+              <div class="u-settings-body">
+                <div class="u-settings-title">Dynamic Color (Material You)</div>
+                <div class="u-settings-desc">Use KernelSU Monet wallpaper palette with Cool-Slate fallback</div>
+              </div>
+              <button
+                id="switch-dynamic-color"
+                type="button"
+                class="u-switch"
+                role="switch"
+                aria-checked="true"
+                aria-label="Toggle Dynamic Color (Material You)"
+                data-dynamic-color-toggle
+              ></button>
+            </div>
+          </div>
+        </section>
+
+        <section class="u-section-group" aria-labelledby="settings-maintenance-heading">
+          <h2 id="settings-maintenance-heading" class="u-section-label">Maintenance</h2>
+          <div class="u-outlined-card">
+            <button id="btn-db-backup" type="button" class="u-settings-row u-row-action">
+              <svg class="u-icon-24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <ellipse cx="12" cy="5" rx="9" ry="3"/>
+                <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/>
+                <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+              </svg>
+              <div class="u-settings-body">
+                <div class="u-settings-title">Backup Database</div>
+                <div class="u-settings-desc">Save module and scope database to /data/adb/vector/backup.db</div>
+              </div>
+              <svg class="u-icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"/>
+              </svg>
+            </button>
+
+            <button id="btn-restart-daemon" type="button" class="u-settings-row u-row-action">
+              <svg class="u-icon-24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 2v6h-6"/>
+                <path d="M3 12a9 9 0 0 1 15-6.7L21 8"/>
+                <path d="M3 22v-6h6"/>
+                <path d="M21 12a9 9 0 0 1-15 6.7L3 16"/>
+              </svg>
+              <div class="u-settings-body">
+                <div class="u-settings-title">Restart Daemon</div>
+                <div class="u-settings-desc">Execute emulated soft-reboot cleanup and relaunch service.sh</div>
+              </div>
+              <svg class="u-icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="9 18 15 12 9 6"/>
+              </svg>
+            </button>
+          </div>
+        </section>
+
+        <footer class="u-footer-card">
+          Vector-SRX &bull; Module ID: <code>zygisk_vector</code> &bull; GPL-3.0 + MIT (Zygisk-Assistant)
+        </footer>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== FLOATING PILL BOTTOM NAVIGATION ==================== -->
+  <nav class="u-floating-nav" aria-label="Primary navigation">
+    <button id="nav-home" type="button" data-nav-tab="home" aria-current="page">
+      <svg class="u-icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 9.5L12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V9.5z"/>
+      </svg>
+      <span>Home</span>
+    </button>
+
+    <button id="nav-modules" type="button" data-nav-tab="modules">
+      <svg class="u-icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+        <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+        <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+        <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+      </svg>
+      <span>Modules</span>
+    </button>
+
+    <button id="nav-logs" type="button" data-nav-tab="logs">
+      <svg class="u-icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="4 17 10 11 4 5"/>
+        <line x1="12" y1="19" x2="20" y2="19"/>
+      </svg>
+      <span>Logs</span>
+    </button>
+
+    <button id="nav-settings" type="button" data-nav-tab="settings">
+      <svg class="u-icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+      </svg>
+      <span>Settings</span>
+    </button>
+  </nav>
+
+  <!-- ==================== CONFIRMATION DIALOG ==================== -->
+  <dialog id="confirm-dialog" class="u-dialog" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
+    <h2 id="confirm-dialog-title" class="u-dialog-title">Confirm Action</h2>
+    <p id="confirm-dialog-message" class="u-dialog-message"></p>
+    <div class="u-dialog-actions">
+      <button id="confirm-dialog-cancel" type="button" class="u-btn u-btn-outlined">Cancel</button>
+      <button id="confirm-dialog-confirm" type="button" class="u-btn u-btn-danger">Confirm</button>
+    </div>
+  </dialog>
+
+  <!-- ==================== SCOPE PICKER DIALOG ==================== -->
+  <dialog id="scope-dialog" class="u-dialog" aria-labelledby="scope-dialog-title">
+    <div class="u-dialog-header">
+      <h2 id="scope-dialog-title" class="u-dialog-title">Module Scope</h2>
+      <button id="scope-dialog-close" type="button" class="u-icon-btn" aria-label="Close scope dialog">
+        <svg class="u-icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"/>
+          <line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+
+    <form id="scope-add-form" class="u-dialog-form">
+      <input
+        id="scope-target-input"
+        type="text"
+        class="u-text-input"
+        placeholder="pkg or pkg/userId"
+        aria-label="Target package or package/userId"
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+      >
+      <button id="scope-add-btn" type="submit" class="u-btn u-btn-primary">Add</button>
+    </form>
+    <p class="u-dialog-hint">Format: <code>package.name</code> or <code>package.name/userId</code> (e.g. <code>android</code>, <code>com.android.systemui/0</code>).</p>
+    <p id="scope-error" class="u-dialog-error" role="alert" hidden></p>
+
+    <div id="scope-list" class="u-scope-list"></div>
+
+    <div class="u-dialog-actions">
+      <button id="scope-dialog-done" type="button" class="u-btn u-btn-tonal">Done</button>
+    </div>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite" class="u-toast" hidden></div>
+</body>
+</html>
