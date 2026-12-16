@@ -228,7 +228,7 @@
             id="modules-search"
             type="search"
             class="u-search-input"
-            placeholder="Search modules by package name…"
+            placeholder="Search modules by app or package name…"
             aria-label="Search modules"
           >
           <div class="u-segmented" role="group" aria-label="Filter modules">
@@ -471,7 +471,10 @@
   <!-- ==================== SCOPE PICKER DIALOG ==================== -->
   <dialog id="scope-dialog" class="u-dialog" aria-labelledby="scope-dialog-title">
     <div class="u-dialog-header">
-      <h2 id="scope-dialog-title" class="u-dialog-title">Module Scope</h2>
+      <div class="u-dialog-heading">
+        <h2 id="scope-dialog-title" class="u-dialog-title">Module Scope</h2>
+        <p id="scope-summary" class="u-scope-summary" aria-live="polite">0 selected</p>
+      </div>
       <button id="scope-dialog-close" type="button" class="u-icon-btn" aria-label="Close scope dialog">
         <svg class="u-icon-20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <line x1="18" y1="6" x2="6" y2="18"/>
@@ -480,23 +483,45 @@
       </button>
     </div>
 
-    <form id="scope-add-form" class="u-dialog-form">
+    <div class="u-scope-toolbar">
       <input
-        id="scope-target-input"
-        type="text"
-        class="u-text-input"
-        placeholder="pkg or pkg/userId"
-        aria-label="Target package or package/userId"
+        id="scope-search-input"
+        type="search"
+        class="u-search-input"
+        placeholder="Filter by app name or package…"
+        aria-label="Filter applications by app name or package"
         autocomplete="off"
         autocapitalize="off"
         spellcheck="false"
       >
-      <button id="scope-add-btn" type="submit" class="u-btn u-btn-primary">Add</button>
-    </form>
-    <p class="u-dialog-hint">Format: <code>package.name</code> or <code>package.name/userId</code> (e.g. <code>android</code>, <code>com.android.systemui/0</code>).</p>
+      <div class="u-segmented" role="group" aria-label="Filter scope applications">
+        <button type="button" data-scope-filter="user" aria-pressed="true">User</button>
+        <button type="button" data-scope-filter="system" aria-pressed="false">System</button>
+        <button type="button" data-scope-filter="selected" aria-pressed="false">Selected</button>
+      </div>
+    </div>
+
     <p id="scope-error" class="u-dialog-error" role="alert" hidden></p>
 
-    <div id="scope-list" class="u-scope-list"></div>
+    <div id="scope-list" class="u-scope-list" role="list"></div>
+
+    <details class="u-scope-manual">
+      <summary>Add custom target (pkg/userId)</summary>
+      <form id="scope-add-form" class="u-dialog-form">
+        <input
+          id="scope-target-input"
+          type="text"
+          class="u-text-input"
+          placeholder="pkg or pkg/userId"
+          aria-label="Target package or package/userId"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+        >
+        <button id="scope-add-btn" type="submit" class="u-btn u-btn-primary">Add</button>
+      </form>
+      <p class="u-dialog-hint">Format: <code>package.name</code> or <code>package.name/userId</code> (e.g. <code>system</code>, <code>com.android.systemui/10</code>).</p>
+    </details>
 
     <div class="u-dialog-actions">
       <button id="scope-dialog-done" type="button" class="u-btn u-btn-tonal">Done</button>

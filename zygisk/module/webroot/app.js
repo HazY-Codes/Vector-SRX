@@ -128,7 +128,136 @@
     return { success: true, data: parsed, error: null };
   }
 
-  function filterModules(modules, query, filterMode) {
+  const PINNED_SCOPE_TARGETS = [
+    {
+      packageName: "system",
+      label: "System Framework",
+      isSystem: true,
+      uid: 1000,
+      pinned: true,
+    },
+    {
+      packageName: "com.android.systemui",
+      label: "System UI",
+      isSystem: true,
+      uid: null,
+      pinned: true,
+    },
+  ];
+
+  const PREVIEW_INSTALLED_APPS = [
+    {
+      packageName: "system",
+      label: "System Framework",
+      isSystem: true,
+      uid: 1000,
+      pinned: true,
+    },
+    {
+      packageName: "com.android.systemui",
+      label: "System UI",
+      isSystem: true,
+      uid: 10050,
+      pinned: true,
+    },
+    {
+      packageName: "com.android.settings",
+      label: "Settings",
+      isSystem: true,
+      uid: 1000,
+      pinned: false,
+    },
+    {
+      packageName: "com.google.android.gms",
+      label: "Google Play services",
+      isSystem: true,
+      uid: 10120,
+      pinned: false,
+    },
+    {
+      packageName: "com.google.android.youtube",
+      label: "YouTube",
+      isSystem: false,
+      uid: 10201,
+      pinned: false,
+    },
+    {
+      packageName: "com.whatsapp",
+      label: "WhatsApp",
+      isSystem: false,
+      uid: 10202,
+      pinned: false,
+    },
+    {
+      packageName: "org.matrix.vector.manager",
+      label: "Vector-SRX Manager",
+      isSystem: false,
+      uid: 10203,
+      pinned: false,
+    },
+  ];
+
+  function normalizeScopePackage(pkg) {
+    if (typeof pkg !== "string") return "";
+    const trimmed = pkg.trim();
+    if (!trimmed) return "";
+    return trimmed === "android" ? "system" : trimmed;
+  }
+
+  function formatPackageFallbackLabel(pkg) {
+    if (typeof pkg !== "string") return "";
+    const base = pkg.split("/")[0].trim();
+    if (!base) return "";
+    if (base === "system" || base === "android") return "System Framework";
+    if (base === "com.android.systemui") return "System UI";
+
+    const segments = base.split(".").filter(Boolean);
+    if (segments.length === 0) return "";
+    let chosen = segments[segments.length - 1];
+    if (chosen.toLowerCase() === "android" && segments.length >= 3) {
+      chosen = segments[segments.length - 2];
+    }
+
+    const words = chosen
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+      .replace(/[_-]+/g, " ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+
+    if (words.length === 0) return base;
+    return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  }
+
+  function lookupLabelInMap(pkg, appLabelMap) {
+    if (!appLabelMap) return "";
+    const norm = normalizeScopePackage(pkg);
+    if (typeof appLabelMap.get === "function") {
+      return appLabelMap.get(pkg) || (norm ? appLabelMap.get(norm) : "") || "";
+    }
+    if (typeof appLabelMap === "object") {
+      if (Object.prototype.hasOwnProperty.call(appLabelMap, pkg) && appLabelMap[pkg]) {
+        return String(appLabelMap[pkg]);
+      }
+      if (norm && Object.prototype.hasOwnProperty.call(appLabelMap, norm) && appLabelMap[norm]) {
+        return String(appLabelMap[norm]);
+      }
+    }
+    return "";
+  }
+
+  function resolveAppLabel(pkg, appLabelMap, explicitLabel) {
+    if (typeof explicitLabel === "string" && explicitLabel.trim()) {
+      return explicitLabel.trim();
+    }
+    if (typeof pkg !== "string" || !pkg.trim()) return "";
+    const mapped = lookupLabelInMap(pkg, appLabelMap);
+    if (mapped) return mapped;
+    return formatPackageFallbackLabel(pkg) || pkg;
+  }
+
+  function filterModules(modules, query, filterMode, appLabelMap) {
     if (!Array.isArray(modules)) return [];
     const normalizedQuery = typeof query === "string" ? query.trim().toLowerCase() : "";
     const mode = filterMode === "enabled" || filterMode === "disabled" ? filterMode : "all";
@@ -141,7 +270,219 @@
 
       if (mode === "enabled" && !isEnabled) return false;
       if (mode === "disabled" && isEnabled) return false;
-      if (normalizedQuery && !pkg.toLowerCase().includes(normalizedQuery)) return false;
+      if (normalizedQuery) {
+        const resolvedLabel = resolveAppLabel(
+          pkg,
+          appLabelMap,
+          mod.LABEL || mod.appLabel || mod.label
+        );
+        const matchesPkg = pkg.toLowerCase().includes(normalizedQuery);
+        const matchesLabel = resolvedLabel.toLowerCase().includes(normalizedQuery);
+        if (!matchesPkg && !matchesLabel) return false;
+      }
+      return true;
+    });
+  }
+
+  function parseBridgeJsonValue(val) {
+    if (Array.isArray(val)) return val;
+    if (typeof val !== "string") return null;
+    const trimmed = val.trim();
+    if (!trimmed) return null;
+    try {
+      return JSON.parse(trimmed);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function parsePmPackageList(stdout) {
+    if (typeof stdout !== "string" || !stdout.trim()) return [];
+    const lines = stdout.replace(/\r\n/g, "\n").split("\n");
+    let inSystem = false;
+    const byPkg = new Map();
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (line === "---SYS---") {
+        inSystem = true;
+        continue;
+      }
+      if (!line.startsWith("package:")) continue;
+      const rawPkg = line.slice("package:".length).trim();
+      const normPkg = normalizeScopePackage(rawPkg);
+      if (!validatePackageName(normPkg)) continue;
+
+      const existing = byPkg.get(normPkg);
+      if (!existing) {
+        byPkg.set(normPkg, {
+          packageName: normPkg,
+          label: formatPackageFallbackLabel(normPkg),
+          isSystem: inSystem || normPkg === "system" || normPkg === "com.android.systemui",
+          uid: null,
+        });
+      } else if (!inSystem) {
+        existing.isSystem = false;
+      }
+    }
+
+    return Array.from(byPkg.values());
+  }
+
+  function ensurePinnedInstalledApps(entries) {
+    const byPkg = new Map();
+
+    if (Array.isArray(entries)) {
+      for (const item of entries) {
+        if (!item || typeof item !== "object") continue;
+        const rawPkg = String(item.packageName || item.pkg || "").trim();
+        const normPkg = normalizeScopePackage(rawPkg);
+        if (!validatePackageName(normPkg)) continue;
+
+        const uidVal = item.uid !== undefined && item.uid !== null && Number.isFinite(Number(item.uid))
+          ? Number(item.uid)
+          : null;
+        const rawLabel = String(item.label || item.appLabel || "").trim();
+        const prev = byPkg.get(normPkg);
+
+        byPkg.set(normPkg, {
+          packageName: normPkg,
+          label: rawLabel || (prev ? prev.label : formatPackageFallbackLabel(normPkg)),
+          isSystem:
+            typeof item.isSystem === "boolean"
+              ? item.isSystem
+              : prev
+                ? prev.isSystem
+                : normPkg === "system" || normPkg === "com.android.systemui",
+          uid: uidVal !== null ? uidVal : prev ? prev.uid : null,
+          pinned: Boolean(item.pinned) || (prev ? prev.pinned : false),
+        });
+      }
+    }
+
+    for (const pinned of PINNED_SCOPE_TARGETS) {
+      const existing = byPkg.get(pinned.packageName);
+      byPkg.set(pinned.packageName, {
+        packageName: pinned.packageName,
+        label: pinned.label,
+        isSystem: true,
+        uid: existing && existing.uid !== null ? existing.uid : pinned.uid,
+        pinned: true,
+      });
+    }
+
+    return Array.from(byPkg.values());
+  }
+
+  function parseScopeEntryItem(entry) {
+    if (!entry) return null;
+    let rawPkg = "";
+    let rawUid;
+
+    if (typeof entry === "string") {
+      rawPkg = entry.trim();
+    } else if (typeof entry === "object") {
+      rawPkg = String(entry.APP_PACKAGE || entry.appPackage || entry.packageName || "").trim();
+      rawUid = entry.USER_ID !== undefined && entry.USER_ID !== null ? entry.USER_ID : entry.userId;
+    }
+
+    if (!rawPkg) return null;
+    const slashIdx = rawPkg.indexOf("/");
+    let pkgPart = rawPkg;
+    let uidPart = rawUid;
+    if (slashIdx > 0) {
+      pkgPart = rawPkg.slice(0, slashIdx).trim();
+      if (uidPart === undefined || uidPart === null) {
+        uidPart = rawPkg.slice(slashIdx + 1).trim();
+      }
+    }
+
+    const normPkg = normalizeScopePackage(pkgPart);
+    if (!validatePackageName(normPkg)) return null;
+
+    const parsedUid = uidPart !== undefined && uidPart !== null ? Number(uidPart) : 0;
+    const userId = Number.isFinite(parsedUid) ? Math.max(0, Math.floor(parsedUid)) : 0;
+    return { packageName: normPkg, userId };
+  }
+
+  function buildScopeChecklist(installedApps, scopeEntries) {
+    const normalizedApps = ensurePinnedInstalledApps(installedApps);
+    const itemsByKey = new Map();
+    const baseAppByPkg = new Map();
+
+    for (const app of normalizedApps) {
+      const item = {
+        packageName: app.packageName,
+        userId: 0,
+        label: app.label || formatPackageFallbackLabel(app.packageName),
+        isSystem: Boolean(app.isSystem),
+        pinned: Boolean(app.pinned),
+        uid: app.uid !== undefined ? app.uid : null,
+        checked: false,
+      };
+      itemsByKey.set(`${app.packageName}/0`, item);
+      baseAppByPkg.set(app.packageName, item);
+    }
+
+    if (Array.isArray(scopeEntries)) {
+      for (const rawEntry of scopeEntries) {
+        const parsed = parseScopeEntryItem(rawEntry);
+        if (!parsed) continue;
+        const key = `${parsed.packageName}/${parsed.userId}`;
+        const existing = itemsByKey.get(key);
+        if (existing) {
+          existing.checked = true;
+          continue;
+        }
+        const base = baseAppByPkg.get(parsed.packageName);
+        itemsByKey.set(key, {
+          packageName: parsed.packageName,
+          userId: parsed.userId,
+          label: base ? base.label : formatPackageFallbackLabel(parsed.packageName),
+          isSystem: base
+            ? base.isSystem
+            : parsed.packageName === "system" || parsed.packageName === "com.android.systemui",
+          pinned: base
+            ? base.pinned
+            : parsed.packageName === "system" || parsed.packageName === "com.android.systemui",
+          uid: base ? base.uid : null,
+          checked: true,
+        });
+      }
+    }
+
+    return Array.from(itemsByKey.values()).sort((a, b) => {
+      if (a.checked !== b.checked) return a.checked ? -1 : 1;
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      if (a.pinned && b.pinned && a.packageName !== b.packageName) {
+        if (a.packageName === "system") return -1;
+        if (b.packageName === "system") return 1;
+      }
+      const labelCmp = a.label.toLowerCase().localeCompare(b.label.toLowerCase());
+      if (labelCmp !== 0) return labelCmp;
+      const pkgCmp = a.packageName.toLowerCase().localeCompare(b.packageName.toLowerCase());
+      if (pkgCmp !== 0) return pkgCmp;
+      return a.userId - b.userId;
+    });
+  }
+
+  function filterScopeChecklist(items, filterMode, query) {
+    if (!Array.isArray(items)) return [];
+    const mode = filterMode === "system" || filterMode === "selected" ? filterMode : "user";
+    const q = typeof query === "string" ? query.trim().toLowerCase() : "";
+
+    return items.filter((item) => {
+      if (!item || typeof item !== "object") return false;
+      if (mode === "selected" && !item.checked) return false;
+      if (mode === "system" && !(item.isSystem || item.pinned)) return false;
+      if (mode === "user" && !(!item.isSystem || item.pinned || item.checked)) return false;
+
+      if (q) {
+        const label = String(item.label || "").toLowerCase();
+        const pkg = String(item.packageName || "").toLowerCase();
+        if (!label.includes(q) && !pkg.includes(q)) return false;
+      }
       return true;
     });
   }
@@ -291,12 +632,19 @@
       modulesLoaded: false,
       moduleFilter: "all",
       moduleQuery: "",
+      installedApps: [],
+      appLabelMap: new Map(),
+      appsLoaded: false,
+      appsLoadPromise: null,
       logSource: "framework",
       logQuery: "",
       rawLogText: "",
       logsLoaded: false,
       scopeModulePkg: "",
       scopeEntries: [],
+      scopeFilter: "user",
+      scopeQuery: "",
+      scopeInFlight: new Set(),
       statusData: null,
       moduleProp: {},
       systemProbe: {},
@@ -362,8 +710,14 @@
 
       el.scopeDialog = byId("scope-dialog");
       el.scopeTitle = byId("scope-dialog-title");
+      el.scopeSummary = byId("scope-summary");
       el.scopeClose = byId("scope-dialog-close");
       el.scopeDone = byId("scope-dialog-done");
+      el.scopeSearch = byId("scope-search-input");
+      el.scopeManual =
+        typeof document.querySelector === "function"
+          ? document.querySelector("#scope-dialog .u-scope-manual")
+          : null;
       el.scopeForm = byId("scope-add-form");
       el.scopeInput = byId("scope-target-input");
       el.scopeAddBtn = byId("scope-add-btn");
@@ -393,6 +747,15 @@
       if (typeof window !== "undefined" && window.ksu && typeof window.ksu.toast === "function") {
         window.ksu.toast(text);
       }
+    }
+
+    function isDialogOpen(dialogEl) {
+      if (!dialogEl) return false;
+      if (dialogEl.open) return true;
+      if (typeof dialogEl.getAttribute === "function") {
+        return dialogEl.getAttribute("open") !== null;
+      }
+      return false;
     }
 
     function openDialog(dialogEl) {
@@ -575,7 +938,12 @@
         return;
       }
 
-      const filtered = filterModules(state.modules, state.moduleQuery, state.moduleFilter);
+      const filtered = filterModules(
+        state.modules,
+        state.moduleQuery,
+        state.moduleFilter,
+        state.appLabelMap
+      );
       if (filtered.length === 0) {
         const msg =
           state.modules.length === 0
@@ -588,6 +956,8 @@
       const fragment = document.createDocumentFragment();
       for (const mod of filtered) {
         const pkg = String(mod.PACKAGE || "");
+        const appName =
+          resolveAppLabel(pkg, state.appLabelMap, mod.LABEL || mod.appLabel || mod.label) || pkg;
         const uidText = mod.UID !== undefined && mod.UID !== null ? `UID ${mod.UID}` : "UID --";
         const isEnabled = String(mod.STATUS || "").toLowerCase() === "enabled";
 
@@ -599,11 +969,11 @@
 
         const title = document.createElement("div");
         title.className = "u-settings-title";
-        title.textContent = pkg;
+        title.textContent = appName;
 
         const desc = document.createElement("div");
-        desc.className = "u-settings-desc";
-        desc.textContent = `${uidText} • ${isEnabled ? "Enabled" : "Disabled"}`;
+        desc.className = "u-settings-desc u-mono";
+        desc.textContent = `${pkg} • ${uidText} • ${isEnabled ? "Enabled" : "Disabled"}`;
 
         body.appendChild(title);
         body.appendChild(desc);
@@ -615,7 +985,7 @@
         scopeBtn.type = "button";
         scopeBtn.className = "u-btn u-btn-outlined";
         scopeBtn.textContent = "Scope";
-        scopeBtn.setAttribute("aria-label", `Manage scope for ${pkg}`);
+        scopeBtn.setAttribute("aria-label", `Manage scope for ${appName} (${pkg})`);
         scopeBtn.addEventListener("click", () => openScopeDialog(pkg));
 
         const toggleBtn = document.createElement("button");
@@ -623,7 +993,7 @@
         toggleBtn.className = "u-switch";
         toggleBtn.setAttribute("role", "switch");
         toggleBtn.setAttribute("aria-checked", isEnabled ? "true" : "false");
-        toggleBtn.setAttribute("aria-label", `Toggle ${pkg}`);
+        toggleBtn.setAttribute("aria-label", `Toggle ${appName} (${pkg})`);
         toggleBtn.addEventListener("click", () => toggleModule(pkg, !isEnabled, toggleBtn));
 
         controls.appendChild(scopeBtn);
@@ -669,51 +1039,248 @@
       return matched.join("\n");
     }
 
+    function createCheckmarkIcon() {
+      if (typeof document.createElementNS === "function") {
+        const svgNS = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(svgNS, "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "3");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        svg.setAttribute("aria-hidden", "true");
+
+        const path = document.createElementNS(svgNS, "path");
+        path.setAttribute("d", "M5 13l4 4L19 7");
+        svg.appendChild(path);
+        return svg;
+      }
+
+      const fallback = document.createElement("span");
+      fallback.textContent = "\u2713";
+      return fallback;
+    }
+
+    function updateScopeSummary(items) {
+      if (!el.scopeSummary) return;
+      const list = Array.isArray(items) ? items : [];
+      const selectedCount = list.filter((item) => Boolean(item && item.checked)).length;
+      el.scopeSummary.textContent = `${selectedCount} selected`;
+    }
+
     function renderScopeList() {
       if (!el.scopeList) return;
-      if (!state.scopeEntries || state.scopeEntries.length === 0) {
-        el.scopeList.replaceChildren(
-          createEmptyRow("No target applications in this module's scope.")
-        );
+
+      const allItems = buildScopeChecklist(state.installedApps, state.scopeEntries);
+      updateScopeSummary(allItems);
+
+      const visibleItems = filterScopeChecklist(allItems, state.scopeFilter, state.scopeQuery);
+      if (visibleItems.length === 0) {
+        let msg = "No target applications available.";
+        if (state.scopeQuery.trim()) {
+          msg = "No applications match your filter.";
+        } else if (state.scopeFilter === "selected") {
+          msg = "No applications selected in this module's scope.";
+        }
+        el.scopeList.replaceChildren(createEmptyRow(msg));
         return;
       }
 
       const fragment = document.createDocumentFragment();
-      for (const entry of state.scopeEntries) {
-        const appPkg = String(entry.APP_PACKAGE || "");
-        const userId = entry.USER_ID !== undefined && entry.USER_ID !== null ? Number(entry.USER_ID) : 0;
+      for (const item of visibleItems) {
+        const listItem = document.createElement("div");
+        listItem.className = "u-scope-listitem";
+        listItem.setAttribute("role", "listitem");
 
-        const row = document.createElement("div");
-        row.className = "u-scope-row";
+        const itemKey = `${item.packageName}/${item.userId}`;
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "u-check-row";
+        row.setAttribute("role", "checkbox");
+        row.setAttribute("aria-checked", item.checked ? "true" : "false");
+        if (state.scopeInFlight.has(itemKey)) {
+          row.disabled = true;
+          row.setAttribute("aria-busy", "true");
+        }
 
-        const info = document.createElement("div");
-        const pkgEl = document.createElement("div");
-        pkgEl.className = "u-scope-pkg";
-        pkgEl.textContent = appPkg;
+        const cbWrap = document.createElement("span");
+        cbWrap.className = "u-checkbox-wrap";
+        cbWrap.setAttribute("aria-hidden", "true");
 
-        const userEl = document.createElement("div");
-        userEl.className = "u-scope-user";
-        userEl.textContent = `User ${Number.isFinite(userId) ? userId : 0}`;
+        const cbBox = document.createElement("span");
+        cbBox.className = "u-checkbox";
+        cbBox.appendChild(createCheckmarkIcon());
+        cbWrap.appendChild(cbBox);
 
-        info.appendChild(pkgEl);
-        info.appendChild(userEl);
+        const body = document.createElement("span");
+        body.className = "u-check-body";
 
-        const rmBtn = document.createElement("button");
-        rmBtn.type = "button";
-        rmBtn.className = "u-btn u-btn-danger-outlined";
-        rmBtn.textContent = "Remove";
-        rmBtn.setAttribute("aria-label", `Remove ${appPkg} user ${userId} from scope`);
-        rmBtn.addEventListener("click", () => removeScopeEntry(appPkg, userId, rmBtn));
+        const titleRow = document.createElement("span");
+        titleRow.className = "u-check-title-row";
 
-        row.appendChild(info);
-        row.appendChild(rmBtn);
-        fragment.appendChild(row);
+        const nameEl = document.createElement("span");
+        nameEl.className = "u-check-name";
+        nameEl.textContent = item.label || item.packageName;
+        titleRow.appendChild(nameEl);
+
+        if (item.isSystem) {
+          const sysChip = document.createElement("span");
+          sysChip.className = "u-chip-system";
+          sysChip.textContent = "System";
+          titleRow.appendChild(sysChip);
+        }
+
+        const pkgEl = document.createElement("span");
+        pkgEl.className = "u-check-pkg";
+        pkgEl.textContent =
+          item.userId > 0 ? `${item.packageName} • User ${item.userId}` : item.packageName;
+
+        body.appendChild(titleRow);
+        body.appendChild(pkgEl);
+
+        row.appendChild(cbWrap);
+        row.appendChild(body);
+        row.addEventListener("click", () => toggleScopeItem(item, row));
+
+        listItem.appendChild(row);
+        fragment.appendChild(listItem);
       }
 
       el.scopeList.replaceChildren(fragment);
     }
 
     // ==================== Data Loaders & Mutations ====================
+
+    function commitInstalledApps(rawEntries) {
+      const finalApps = ensurePinnedInstalledApps(rawEntries);
+      const labelMap = new Map();
+      for (const app of finalApps) {
+        labelMap.set(app.packageName, app.label);
+      }
+      labelMap.set("android", "System Framework");
+
+      state.installedApps = finalApps;
+      state.appLabelMap = labelMap;
+      state.appsLoaded = true;
+
+      if (state.modulesLoaded) {
+        renderModules();
+      }
+      if (isDialogOpen(el.scopeDialog) && state.scopeModulePkg) {
+        updateScopeTitle(state.scopeModulePkg);
+        renderScopeList();
+      }
+      return finalApps;
+    }
+
+    function readAppsFromNativeKsuBridge() {
+      if (typeof window === "undefined" || !window.ksu) return null;
+
+      const bridgeCandidates = [];
+      if (typeof window.ksu.pm === "function") {
+        try {
+          const pmObj = window.ksu.pm();
+          if (pmObj) bridgeCandidates.push(pmObj);
+        } catch (_) {}
+      }
+      bridgeCandidates.push(window.ksu);
+
+      for (const bridge of bridgeCandidates) {
+        if (!bridge || typeof bridge.listPackages !== "function") continue;
+        try {
+          const rawList = bridge.listPackages("all");
+          const parsedList = parseBridgeJsonValue(rawList);
+          if (!Array.isArray(parsedList) || parsedList.length === 0) continue;
+
+          const pkgNames = [];
+          const seen = new Set();
+          for (const item of parsedList) {
+            const pkg =
+              typeof item === "string"
+                ? item.trim()
+                : String((item && (item.packageName || item.pkg)) || "").trim();
+            if (!pkg || !validatePackageName(pkg) || seen.has(pkg)) continue;
+            seen.add(pkg);
+            pkgNames.push(pkg);
+          }
+          if (pkgNames.length === 0) continue;
+
+          const infoByPkg = new Map();
+          if (typeof bridge.getPackagesInfo === "function") {
+            const CHUNK_SIZE = 100;
+            for (let i = 0; i < pkgNames.length; i += CHUNK_SIZE) {
+              const batch = pkgNames.slice(i, i + CHUNK_SIZE);
+              try {
+                const rawInfo = bridge.getPackagesInfo(JSON.stringify(batch));
+                const parsedInfo = parseBridgeJsonValue(rawInfo);
+                if (Array.isArray(parsedInfo)) {
+                  for (const info of parsedInfo) {
+                    if (!info || typeof info !== "object") continue;
+                    const p = String(info.packageName || "").trim();
+                    if (p) infoByPkg.set(p, info);
+                  }
+                }
+              } catch (_) {}
+            }
+          }
+
+          return pkgNames.map((rawPkg) => {
+            const info = infoByPkg.get(rawPkg);
+            const normPkg = normalizeScopePackage(rawPkg);
+            const rawLabel = info ? String(info.appLabel || info.label || "").trim() : "";
+            const isSys =
+              info && typeof info.isSystem === "boolean"
+                ? info.isSystem
+                : normPkg === "system" || normPkg === "com.android.systemui";
+            const uid =
+              info && info.uid !== undefined && info.uid !== null && Number.isFinite(Number(info.uid))
+                ? Number(info.uid)
+                : null;
+            return {
+              packageName: normPkg,
+              label: rawLabel || formatPackageFallbackLabel(normPkg),
+              isSystem: isSys,
+              uid,
+            };
+          });
+        } catch (_) {}
+      }
+
+      return null;
+    }
+
+    async function loadInstalledApps(force) {
+      state.previewMode = !hasRootBridge();
+      if (state.previewMode) {
+        return commitInstalledApps(PREVIEW_INSTALLED_APPS);
+      }
+
+      if (state.appsLoaded && !force && state.installedApps.length > 0) {
+        return state.installedApps;
+      }
+
+      if (state.appsLoadPromise) {
+        return state.appsLoadPromise;
+      }
+
+      state.appsLoadPromise = (async () => {
+        let entries = readAppsFromNativeKsuBridge();
+        if (!Array.isArray(entries) || entries.length === 0) {
+          const pmRes = await execShell("pm list packages -3; echo '---SYS---'; pm list packages -s", {
+            timeoutMs: 15000,
+          });
+          entries = parsePmPackageList(pmRes.stdout);
+        }
+        return commitInstalledApps(entries);
+      })();
+
+      try {
+        return await state.appsLoadPromise;
+      } finally {
+        state.appsLoadPromise = null;
+      }
+    }
 
     async function refreshStatusAndTelemetry() {
       state.previewMode = !hasRootBridge();
@@ -758,6 +1325,10 @@
         return;
       }
 
+      if (!state.appsLoaded) {
+        void loadInstalledApps();
+      }
+
       const res = await execCliJson(["modules", "ls"]);
       state.modulesLoaded = true;
       if (res.success && Array.isArray(res.data)) {
@@ -780,6 +1351,7 @@
         return;
       }
 
+      const appName = resolveAppLabel(pkg, state.appLabelMap) || pkg;
       const action = enable ? "enable" : "disable";
       if (switchEl) switchEl.disabled = true;
 
@@ -796,12 +1368,12 @@
         }
         renderModules();
         refreshStatusAndTelemetry();
-        showToast(`${pkg} ${enable ? "enabled" : "disabled"}`);
+        showToast(`${appName} ${enable ? "enabled" : "disabled"}`);
       } else {
         if (switchEl) {
           switchEl.setAttribute("aria-checked", enable ? "false" : "true");
         }
-        showToast(res.error || `Failed to ${action} ${pkg}`);
+        showToast(res.error || `Failed to ${action} ${appName}`);
       }
     }
 
@@ -889,6 +1461,26 @@
       }
     }
 
+    function setScopeFilter(mode) {
+      const normalized = mode === "system" || mode === "selected" ? mode : "user";
+      state.scopeFilter = normalized;
+      if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+        document.querySelectorAll("[data-scope-filter]").forEach((btn) => {
+          btn.setAttribute(
+            "aria-pressed",
+            btn.getAttribute("data-scope-filter") === normalized ? "true" : "false"
+          );
+        });
+      }
+      renderScopeList();
+    }
+
+    function updateScopeTitle(pkg) {
+      if (!el.scopeTitle) return;
+      const appName = resolveAppLabel(pkg, state.appLabelMap);
+      el.scopeTitle.textContent = appName && appName !== pkg ? `Scope • ${appName}` : `Scope • ${pkg}`;
+    }
+
     async function openScopeDialog(pkg) {
       if (!validatePackageName(pkg)) {
         showToast("Invalid module package name");
@@ -897,21 +1489,53 @@
 
       state.scopeModulePkg = pkg;
       state.scopeEntries = [];
-      el.scopeTitle.textContent = `Scope • ${pkg}`;
-      el.scopeInput.value = "";
-      el.scopeError.setAttribute("hidden", "");
-      el.scopeError.textContent = "";
-      el.scopeList.replaceChildren(createEmptyRow("Loading module scope…"));
+      state.scopeFilter = "user";
+      state.scopeQuery = "";
+      state.scopeInFlight.clear();
+
+      updateScopeTitle(pkg);
+      if (el.scopeSummary) el.scopeSummary.textContent = "Loading…";
+      if (el.scopeSearch) el.scopeSearch.value = "";
+      if (el.scopeInput) el.scopeInput.value = "";
+      if (el.scopeManual) {
+        el.scopeManual.open = false;
+        if (typeof el.scopeManual.removeAttribute === "function") {
+          el.scopeManual.removeAttribute("open");
+        }
+      }
+      if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+        document.querySelectorAll("[data-scope-filter]").forEach((btn) => {
+          btn.setAttribute(
+            "aria-pressed",
+            btn.getAttribute("data-scope-filter") === "user" ? "true" : "false"
+          );
+        });
+      }
+      if (el.scopeError) {
+        el.scopeError.setAttribute("hidden", "");
+        el.scopeError.textContent = "";
+      }
+      if (el.scopeList) {
+        el.scopeList.replaceChildren(createEmptyRow("Loading module scope…"));
+      }
       openDialog(el.scopeDialog);
 
+      state.previewMode = !hasRootBridge();
       if (state.previewMode) {
-        el.scopeList.replaceChildren(
-          createEmptyRow("Preview Mode: Scope inspection requires KernelSU / APatch root bridge.")
-        );
+        await loadInstalledApps();
+        state.scopeEntries = [
+          { APP_PACKAGE: "system", USER_ID: 0 },
+          { APP_PACKAGE: "com.google.android.youtube", USER_ID: 0 },
+        ];
+        updateScopeTitle(pkg);
+        renderScopeList();
         return;
       }
 
-      await refreshScopeList();
+      await Promise.all([loadInstalledApps(), refreshScopeList()]);
+      if (state.scopeModulePkg === pkg) {
+        updateScopeTitle(pkg);
+      }
     }
 
     async function refreshScopeList() {
@@ -919,24 +1543,123 @@
       if (!validatePackageName(pkg)) return;
 
       const res = await execCliJson(["scope", "ls", pkg]);
+      if (state.scopeModulePkg !== pkg) return;
+
       if (res.success && Array.isArray(res.data)) {
         state.scopeEntries = res.data;
-        el.scopeError.setAttribute("hidden", "");
+        if (el.scopeError) {
+          el.scopeError.setAttribute("hidden", "");
+          el.scopeError.textContent = "";
+        }
         renderScopeList();
       } else {
         state.scopeEntries = [];
         renderScopeList();
-        el.scopeError.textContent = res.error || "Failed to load module scope";
-        el.scopeError.removeAttribute("hidden");
+        if (el.scopeError) {
+          el.scopeError.textContent = res.error || "Failed to load module scope";
+          el.scopeError.removeAttribute("hidden");
+        }
+      }
+    }
+
+    function isScopeEntrySelected(entries, normPkg, userId) {
+      if (!Array.isArray(entries)) return false;
+      for (const entry of entries) {
+        const parsed = parseScopeEntryItem(entry);
+        if (parsed && parsed.packageName === normPkg && parsed.userId === userId) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    async function toggleScopeItem(item, rowEl) {
+      if (!item || typeof item !== "object") return;
+      const normPkg = normalizeScopePackage(item.packageName);
+      const uid = Number.isFinite(Number(item.userId)) ? Math.max(0, Math.floor(Number(item.userId))) : 0;
+      const activeModPkg = state.scopeModulePkg;
+
+      if (!validatePackageName(activeModPkg) || !validatePackageName(normPkg)) {
+        showToast("Invalid scope target");
+        return;
+      }
+
+      const itemKey = `${normPkg}/${uid}`;
+      if (state.scopeInFlight.has(itemKey)) return;
+
+      const prevChecked = isScopeEntrySelected(state.scopeEntries, normPkg, uid);
+      const nextChecked = !prevChecked;
+      const target = uid === 0 || normPkg === "system" ? normPkg : `${normPkg}/${uid}`;
+
+      state.scopeInFlight.add(itemKey);
+      if (rowEl) {
+        rowEl.disabled = true;
+        rowEl.setAttribute("aria-busy", "true");
+        rowEl.setAttribute("aria-checked", nextChecked ? "true" : "false");
+      }
+
+      let res;
+      if (state.previewMode) {
+        res = { success: true };
+      } else {
+        res = await execCliJson(["scope", nextChecked ? "add" : "rm", activeModPkg, target]);
+      }
+
+      state.scopeInFlight.delete(itemKey);
+      if (rowEl) {
+        rowEl.disabled = false;
+        rowEl.removeAttribute("aria-busy");
+      }
+
+      if (state.scopeModulePkg !== activeModPkg) return;
+
+      if (res.success) {
+        const nextEntries = state.scopeEntries.filter((entry) => {
+          const parsed = parseScopeEntryItem(entry);
+          return !(parsed && parsed.packageName === normPkg && parsed.userId === uid);
+        });
+        if (nextChecked) {
+          nextEntries.push({ APP_PACKAGE: normPkg, USER_ID: uid });
+        }
+        state.scopeEntries = nextEntries;
+        item.checked = nextChecked;
+
+        if (el.scopeError) {
+          el.scopeError.setAttribute("hidden", "");
+          el.scopeError.textContent = "";
+        }
+
+        const updatedChecklist = buildScopeChecklist(state.installedApps, state.scopeEntries);
+        updateScopeSummary(updatedChecklist);
+
+        if (state.scopeFilter === "selected") {
+          renderScopeList();
+        }
+        if (state.previewMode) {
+          showToast(`Preview Mode: ${nextChecked ? "selected" : "unselected"} ${item.label || normPkg}`);
+        }
+      } else {
+        item.checked = prevChecked;
+        if (rowEl) {
+          rowEl.setAttribute("aria-checked", prevChecked ? "true" : "false");
+        }
+        const errMsg = res.error || `Failed to ${nextChecked ? "add" : "remove"} ${target}`;
+        if (el.scopeError) {
+          el.scopeError.textContent = errMsg;
+          el.scopeError.removeAttribute("hidden");
+        }
+        showToast(errMsg);
       }
     }
 
     async function addScopeEntry(rawTarget) {
-      const target = String(rawTarget || "").trim();
-      if (!validateScopeTarget(target)) {
-        el.scopeError.textContent =
-          "Invalid target. Use package.name or package.name/userId (letters, digits, '.', '_').";
-        el.scopeError.removeAttribute("hidden");
+      const raw = String(rawTarget || "").trim();
+      if (!validateScopeTarget(raw)) {
+        if (el.scopeError) {
+          el.scopeError.textContent =
+            "Invalid target. Use package.name or package.name/userId (letters, digits, '.', '_').";
+          el.scopeError.removeAttribute("hidden");
+        }
         return;
       }
       if (state.previewMode) {
@@ -945,42 +1668,25 @@
       }
       if (!validatePackageName(state.scopeModulePkg)) return;
 
-      el.scopeAddBtn.disabled = true;
-      el.scopeError.setAttribute("hidden", "");
+      const slashIdx = raw.indexOf("/");
+      const normPkg = normalizeScopePackage(slashIdx > 0 ? raw.slice(0, slashIdx) : raw);
+      const uidSuffix = slashIdx > 0 ? raw.slice(slashIdx + 1) : "";
+      const target =
+        slashIdx > 0 && !(normPkg === "system" && uidSuffix === "0")
+          ? `${normPkg}/${uidSuffix}`
+          : normPkg;
+
+      if (el.scopeAddBtn) el.scopeAddBtn.disabled = true;
+      if (el.scopeError) el.scopeError.setAttribute("hidden", "");
       const res = await execCliJson(["scope", "add", state.scopeModulePkg, target]);
-      el.scopeAddBtn.disabled = false;
+      if (el.scopeAddBtn) el.scopeAddBtn.disabled = false;
 
       if (res.success) {
-        el.scopeInput.value = "";
+        if (el.scopeInput) el.scopeInput.value = "";
         showToast(`Added ${target} to scope`);
         await refreshScopeList();
-      } else {
+      } else if (el.scopeError) {
         el.scopeError.textContent = res.error || "Failed to add scope target";
-        el.scopeError.removeAttribute("hidden");
-      }
-    }
-
-    async function removeScopeEntry(appPkg, userId, btnEl) {
-      if (state.previewMode) {
-        showToast("Root bridge unavailable in browser preview");
-        return;
-      }
-      const uid = Number.isFinite(userId) ? Math.max(0, Math.floor(userId)) : 0;
-      const target = `${appPkg}/${uid}`;
-      if (!validatePackageName(state.scopeModulePkg) || !validateScopeTarget(target)) {
-        showToast("Invalid scope target");
-        return;
-      }
-
-      if (btnEl) btnEl.disabled = true;
-      const res = await execCliJson(["scope", "rm", state.scopeModulePkg, target]);
-      if (btnEl) btnEl.disabled = false;
-
-      if (res.success) {
-        showToast(`Removed ${appPkg} from scope`);
-        await refreshScopeList();
-      } else {
-        el.scopeError.textContent = res.error || "Failed to remove scope target";
         el.scopeError.removeAttribute("hidden");
       }
     }
@@ -1101,6 +1807,9 @@
 
       try {
         await refreshStatusAndTelemetry();
+        if (!state.appsLoaded) {
+          void loadInstalledApps();
+        }
         if (state.activeTab === "modules" || state.modulesLoaded) {
           await loadModules();
         }
@@ -1289,6 +1998,18 @@
           if (e.target === el.scopeDialog) closeDialog(el.scopeDialog);
         });
       }
+      if (el.scopeSearch) {
+        el.scopeSearch.addEventListener("input", () => {
+          state.scopeQuery = el.scopeSearch.value;
+          renderScopeList();
+        });
+      }
+      document.querySelectorAll("[data-scope-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const mode = btn.getAttribute("data-scope-filter") || "user";
+          setScopeFilter(mode);
+        });
+      });
       if (el.scopeForm) {
         el.scopeForm.addEventListener("submit", (e) => {
           e.preventDefault();
@@ -1308,7 +2029,11 @@
       switchTab,
       refreshAll,
       loadModules,
+      loadInstalledApps,
       loadLogs,
+      openScopeDialog,
+      setScopeFilter,
+      toggleScopeItem,
     };
   }
 
@@ -1327,6 +2052,10 @@
     filterModules,
     tailLines,
     buildCliCommand,
+    formatPackageFallbackLabel,
+    normalizeScopePackage,
+    buildScopeChecklist,
+    filterScopeChecklist,
     hasRootBridge,
     execShell,
     execCliJson,

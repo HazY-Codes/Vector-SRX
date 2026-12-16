@@ -98,7 +98,7 @@ const invalidCli = app.parseCliJson("not json");
 assert.equal(invalidCli.success, false);
 assert.equal(invalidCli.data, null);
 
-// 6. filterModules
+// 6. filterModules (package name + resolved app label search)
 const sampleMods = [
   { PACKAGE: "com.alpha.hook", STATUS: "enabled", UID: 10101 },
   { PACKAGE: "org.beta.tweak", STATUS: "disabled", UID: 10102 },
@@ -117,6 +117,14 @@ assert.deepEqual(
   app.filterModules(sampleMods, "ALPHA", "all").map((m) => m.PACKAGE || m.packageName),
   ["com.alpha.hook"]
 );
+const modLabelMap = new Map([
+  ["com.alpha.hook", "Alpha Utility"],
+  ["org.beta.tweak", "Beta Customizer"],
+]);
+assert.deepEqual(
+  app.filterModules(sampleMods, "utility", "all", modLabelMap).map((m) => m.PACKAGE || m.packageName),
+  ["com.alpha.hook"]
+);
 assert.deepEqual(app.filterModules(sampleMods, "beta", "enabled"), []);
 assert.deepEqual(app.filterModules(null, "", "all"), []);
 
@@ -125,6 +133,84 @@ assert.equal(app.tailLines("l1\nl2\nl3\nl4\n", 2), "l3\nl4");
 assert.equal(app.tailLines("a\r\nb\r\nc", 5), "a\nb\nc");
 assert.equal(app.tailLines("a\nb", 0), "");
 assert.equal(app.tailLines("", 10), "");
+
+// 7b. formatPackageFallbackLabel
+assert.equal(app.formatPackageFallbackLabel("system"), "System Framework");
+assert.equal(app.formatPackageFallbackLabel("android"), "System Framework");
+assert.equal(app.formatPackageFallbackLabel("com.android.systemui"), "System UI");
+assert.equal(app.formatPackageFallbackLabel("com.whatsapp"), "Whatsapp");
+assert.equal(app.formatPackageFallbackLabel("com.google.android.youtube"), "Youtube");
+assert.equal(app.formatPackageFallbackLabel("com.twitter.android"), "Twitter");
+assert.equal(app.formatPackageFallbackLabel("com.example.my_cool_app"), "My Cool App");
+assert.equal(app.formatPackageFallbackLabel("org.foobar.darkMode"), "Dark Mode");
+assert.equal(app.formatPackageFallbackLabel(""), "");
+assert.equal(app.formatPackageFallbackLabel(null), "");
+
+// 7c. normalizeScopePackage
+assert.equal(app.normalizeScopePackage("android"), "system");
+assert.equal(app.normalizeScopePackage(" system "), "system");
+assert.equal(app.normalizeScopePackage("com.android.systemui"), "com.android.systemui");
+assert.equal(app.normalizeScopePackage(""), "");
+assert.equal(app.normalizeScopePackage(null), "");
+
+// 7d. buildScopeChecklist (checked-first, pinned sorting, extra userId & uninstalled entries)
+const checklistApps = [
+  { packageName: "com.whatsapp", label: "WhatsApp", isSystem: false, uid: 10200 },
+  { packageName: "com.android.settings", label: "Settings", isSystem: true, uid: 1000 },
+  { packageName: "com.alpha.app", label: "Alpha", isSystem: false, uid: 10201 },
+  { packageName: "android", label: "Android System", isSystem: true, uid: 1000 },
+];
+const checklistScope = [
+  { APP_PACKAGE: "android", USER_ID: 0 },
+  { APP_PACKAGE: "com.whatsapp", USER_ID: 10 },
+  { APP_PACKAGE: "com.uninstalled.pkg", USER_ID: 0 },
+];
+const checklist = app.buildScopeChecklist(checklistApps, checklistScope);
+assert.deepEqual(
+  checklist.map((i) => `${i.packageName}/${i.userId}:${i.checked}:${i.pinned}:${i.label}`),
+  [
+    "system/0:true:true:System Framework",
+    "com.uninstalled.pkg/0:true:false:Pkg",
+    "com.whatsapp/10:true:false:WhatsApp",
+    "com.android.systemui/0:false:true:System UI",
+    "com.alpha.app/0:false:false:Alpha",
+    "com.android.settings/0:false:false:Settings",
+    "com.whatsapp/0:false:false:WhatsApp",
+  ]
+);
+
+// 7e. filterScopeChecklist (user / system / selected + app-name & package query)
+assert.deepEqual(
+  app.filterScopeChecklist(checklist, "user", "").map((i) => `${i.packageName}/${i.userId}`),
+  [
+    "system/0",
+    "com.uninstalled.pkg/0",
+    "com.whatsapp/10",
+    "com.android.systemui/0",
+    "com.alpha.app/0",
+    "com.whatsapp/0",
+  ]
+);
+assert.deepEqual(
+  app.filterScopeChecklist(checklist, "system", "").map((i) => `${i.packageName}/${i.userId}`),
+  ["system/0", "com.android.systemui/0", "com.android.settings/0"]
+);
+assert.deepEqual(
+  app.filterScopeChecklist(checklist, "selected", "").map((i) => `${i.packageName}/${i.userId}`),
+  ["system/0", "com.uninstalled.pkg/0", "com.whatsapp/10"]
+);
+assert.deepEqual(
+  app.filterScopeChecklist(checklist, "system", "framework").map((i) => i.packageName),
+  ["system"]
+);
+assert.deepEqual(
+  app.filterScopeChecklist(checklist, "system", "com.android.settings").map((i) => i.packageName),
+  ["com.android.settings"]
+);
+assert.deepEqual(
+  app.filterScopeChecklist(checklist, "user", "WhatsApp").map((i) => `${i.packageName}/${i.userId}`),
+  ["com.whatsapp/10", "com.whatsapp/0"]
+);
 
 // 8. theme.js mode cycling and dynamicColor toggle with lightweight DOM/localStorage mock
 function makeMockElement(initialAttrs) {
@@ -277,7 +363,212 @@ try {
   delete globalThis.matchMedia;
 }
 
-console.log("PASS webui JS harness: app.js helpers & theme.js state cycling verified");
+function makeMockDomElement(tagName, id) {
+  const attrs = new Map();
+  const listeners = new Map();
+  const classes = new Set();
+  const children = [];
+  const el = {
+    tagName: String(tagName || "div").toUpperCase(),
+    id: id || "",
+    _children: children,
+    textContent: "",
+    value: "",
+    disabled: false,
+    open: false,
+    classList: {
+      add(...names) {
+        for (const n of names) classes.add(n);
+      },
+      remove(...names) {
+        for (const n of names) classes.delete(n);
+      },
+      contains(n) {
+        return classes.has(n);
+      },
+    },
+    set className(val) {
+      classes.clear();
+      for (const part of String(val || "").split(/\s+/).filter(Boolean)) {
+        classes.add(part);
+      }
+    },
+    get className() {
+      return Array.from(classes).join(" ");
+    },
+    getAttribute(k) {
+      return attrs.has(k) ? attrs.get(k) : null;
+    },
+    setAttribute(k, v) {
+      attrs.set(k, String(v));
+    },
+    removeAttribute(k) {
+      attrs.delete(k);
+    },
+    addEventListener(evt, fn) {
+      if (!listeners.has(evt)) listeners.set(evt, []);
+      listeners.get(evt).push(fn);
+    },
+    trigger(evt, payload) {
+      for (const fn of listeners.get(evt) || []) {
+        fn(payload || { target: el, preventDefault() {} });
+      }
+    },
+    click() {
+      el.trigger("click", { target: el, preventDefault() {} });
+    },
+    appendChild(node) {
+      if (node && node._isFragment) {
+        children.push(...node._children);
+      } else if (node) {
+        children.push(node);
+      }
+      return node;
+    },
+    replaceChildren(...nodes) {
+      children.length = 0;
+      for (const node of nodes) {
+        el.appendChild(node);
+      }
+    },
+    showModal() {
+      el.open = true;
+      attrs.set("open", "");
+    },
+    close() {
+      el.open = false;
+      attrs.delete("open");
+    },
+  };
+  return el;
+}
+
+(async () => {
+  const byIdMap = new Map();
+  const getOrCreateById = (id) => {
+    if (!byIdMap.has(id)) {
+      byIdMap.set(id, makeMockDomElement("div", id));
+    }
+    return byIdMap.get(id);
+  };
+
+  const scopeManualEl = makeMockDomElement("details");
+  const filterUserBtn = makeMockDomElement("button");
+  filterUserBtn.setAttribute("data-scope-filter", "user");
+  filterUserBtn.setAttribute("aria-pressed", "true");
+  const filterSystemBtn = makeMockDomElement("button");
+  filterSystemBtn.setAttribute("data-scope-filter", "system");
+  filterSystemBtn.setAttribute("aria-pressed", "false");
+  const filterSelectedBtn = makeMockDomElement("button");
+  filterSelectedBtn.setAttribute("data-scope-filter", "selected");
+  filterSelectedBtn.setAttribute("aria-pressed", "false");
+
+  const docRoot = makeMockDomElement("html");
+  globalThis.document = {
+    readyState: "complete",
+    documentElement: docRoot,
+    addEventListener() {},
+    getElementById(id) {
+      return getOrCreateById(id);
+    },
+    querySelector(sel) {
+      if (sel === "#scope-dialog .u-scope-manual") return scopeManualEl;
+      return null;
+    },
+    querySelectorAll(sel) {
+      if (sel === "[data-scope-filter]") {
+        return [filterUserBtn, filterSystemBtn, filterSelectedBtn];
+      }
+      return [];
+    },
+    createElement(tag) {
+      return makeMockDomElement(tag);
+    },
+    createElementNS(_ns, tag) {
+      return makeMockDomElement(tag);
+    },
+    createDocumentFragment() {
+      const fragChildren = [];
+      return {
+        _isFragment: true,
+        _children: fragChildren,
+        appendChild(node) {
+          fragChildren.push(node);
+          return node;
+        },
+      };
+    },
+  };
+
+  try {
+    delete require.cache[require.resolve(appPath)];
+    const domApp = require(appPath);
+    assert.ok(domApp.controller, "app.controller should initialize when document exists");
+
+    await domApp.controller.openScopeDialog("org.matrix.vector.manager");
+
+    const scopeSummary = getOrCreateById("scope-summary");
+    const scopeList = getOrCreateById("scope-list");
+    const scopeSearch = getOrCreateById("scope-search-input");
+
+    assert.equal(scopeSummary.textContent, "2 selected");
+    assert.equal(scopeList._children.length, 5);
+
+    const rows = scopeList._children.map((li) => {
+      assert.equal(li.getAttribute("role"), "listitem");
+      const btn = li._children[0];
+      assert.equal(btn.getAttribute("role"), "checkbox");
+      return btn;
+    });
+    assert.equal(rows[0].getAttribute("aria-checked"), "true");
+    assert.equal(rows[1].getAttribute("aria-checked"), "true");
+    assert.equal(rows[2].getAttribute("aria-checked"), "false");
+
+    // Toggle WhatsApp row on in Preview Mode
+    const whatsappRow = rows.find((btn) =>
+      btn._children[1]._children[1].textContent === "com.whatsapp"
+    );
+    assert.ok(whatsappRow, "WhatsApp checklist row should be rendered in User view");
+    whatsappRow.click();
+    await Promise.resolve();
+    assert.equal(whatsappRow.getAttribute("aria-checked"), "true");
+    assert.equal(scopeSummary.textContent, "3 selected");
+
+    // Filter to System
+    filterSystemBtn.click();
+    assert.equal(filterSystemBtn.getAttribute("aria-pressed"), "true");
+    assert.equal(filterUserBtn.getAttribute("aria-pressed"), "false");
+    assert.equal(scopeList._children.length, 4);
+
+    // Filter to Selected
+    filterSelectedBtn.click();
+    assert.equal(scopeList._children.length, 3);
+
+    // Search by app name and by package name
+    scopeSearch.value = "YouTube";
+    scopeSearch.trigger("input");
+    assert.equal(scopeList._children.length, 1);
+    assert.equal(
+      scopeList._children[0]._children[0]._children[1]._children[1].textContent,
+      "com.google.android.youtube"
+    );
+
+    scopeSearch.value = "com.whatsapp";
+    scopeSearch.trigger("input");
+    assert.equal(scopeList._children.length, 1);
+    assert.equal(
+      scopeList._children[0]._children[0]._children[1]._children[0]._children[0].textContent,
+      "WhatsApp"
+    );
+  } finally {
+    delete globalThis.document;
+  }
+
+  console.log("PASS webui JS harness: app.js helpers, scope checklist DOM, & theme.js state cycling verified");
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
 """
 
 
@@ -332,6 +623,7 @@ def check_theming_and_accessibility() -> bool:
     index_html = (WEBROOT_DIR / 'index.html').read_text(encoding='utf-8')
     styles_css = (WEBROOT_DIR / 'styles.css').read_text(encoding='utf-8')
     theme_js = (WEBROOT_DIR / 'theme.js').read_text(encoding='utf-8')
+    app_js = (WEBROOT_DIR / 'app.js').read_text(encoding='utf-8')
 
     styles_lower = styles_css.lower()
     for token in (
@@ -346,6 +638,11 @@ def check_theming_and_accessibility() -> bool:
         'mui.kernelsu.org/internal/colors.css',
         'min-height: 44px',
         '44px',
+        '#scope-dialog',
+        '.u-check-row',
+        '.u-checkbox',
+        '.u-chip-system',
+        '.u-scope-manual',
     ):
         assert token in styles_css, f'styles.css missing required token: {token}'
 
@@ -363,6 +660,14 @@ def check_theming_and_accessibility() -> bool:
         'role="switch"',
         '<dialog',
         'aria-current="page"',
+        'id="scope-summary"',
+        'id="scope-search-input"',
+        'data-scope-filter="user"',
+        'data-scope-filter="system"',
+        'data-scope-filter="selected"',
+        'id="scope-list"',
+        'role="list"',
+        'class="u-scope-manual"',
     ):
         assert attr in index_html, f'index.html missing required control/a11y marker: {attr}'
 
@@ -379,6 +684,15 @@ def check_theming_and_accessibility() -> bool:
         '"dark"',
     ):
         assert token in theme_js, f'theme.js missing required controller token: {token}'
+
+    for token in (
+        'setAttribute("role", "checkbox")',
+        'formatPackageFallbackLabel',
+        'normalizeScopePackage',
+        'buildScopeChecklist',
+        'filterScopeChecklist',
+    ):
+        assert token in app_js, f'app.js missing required scope checklist token: {token}'
 
     print('PASS webui theming & a11y: Stock Universal Dynamic Theming v3.0.0 tokens verified')
     return True
