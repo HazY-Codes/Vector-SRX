@@ -103,15 +103,13 @@ object CliSocketServer {
           val response = CliResponse(success = true, isFdAttached = true)
           output.writeUTF(VectorIPC.gson.toJson(response))
 
-          // Open file and get raw FileDescriptor
-          val fis = FileInputStream(logFile)
-          val fd = fis.fd
-
-          // Attach FD to the next write operation
-          socket.setFileDescriptorsForSend(arrayOf(fd))
-          output.write(1) // Trigger byte to "carry" the ancillary FD data
-
-          // fis is closed when the socket/method finishes
+          // Open file, send its raw FD over SCM_RIGHTS, then close our FileInputStream handle
+          // cleanly so CloseGuard never reports an unclosed stream in vectord.
+          FileInputStream(logFile).use { fis ->
+            socket.setFileDescriptorsForSend(arrayOf(fis.fd))
+            output.write(1) // Trigger byte to "carry" the ancillary FD data
+            output.flush()
+          }
           return
         } else {
           output.writeUTF(
