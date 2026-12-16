@@ -383,9 +383,14 @@ object VectorDaemon {
    * app_process64) and `zygote_secondary` is the 32-bit one.
    */
   fun softReboot() {
-    Log.w(TAG, "Soft reboot: restarting the primary zygote")
+    Log.w(TAG, "Soft reboot: restarting netd and primary zygote")
     withRootIdentity {
       forgetDeliberateBoot()
+      // On Android 17+, netd's IDnsResolver.getUnstableInterface() throws
+      // UnsupportedOperationException ("Already called by AID_SYSTEM") if system_server
+      // restarts without netd resetting its binder state, crashing ConnectivityService.
+      runCatching { SystemProperties.set("ctl.restart", "netd") }
+          .onFailure { Log.w(TAG, "Could not restart netd before zygote", it) }
       SystemProperties.set("ctl.restart", "zygote")
     }
   }
