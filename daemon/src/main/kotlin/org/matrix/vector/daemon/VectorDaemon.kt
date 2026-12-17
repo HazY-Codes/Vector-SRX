@@ -73,6 +73,8 @@ object VectorDaemon {
    */
   private val bridgeBinder = AtomicReference<IBinder>()
 
+  fun isBridgeConnected(): Boolean = bridgeBinder.get()?.isBinderAlive == true
+
   @JvmStatic
   fun main(args: Array<String>) {
     Thread.setDefaultUncaughtExceptionHandler { _, e ->

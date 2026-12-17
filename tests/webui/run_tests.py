@@ -564,6 +564,69 @@ function makeMockDomElement(tagName, id) {
     delete globalThis.document;
   }
 
+  // evaluateFrameworkHealth: daemon running without Zygisk injection must NEVER report Active
+  const hOffline = app.evaluateFrameworkHealth(null, {});
+  assert.equal(hOffline.isActive, false);
+  assert.equal(hOffline.variant, "error");
+  assert.equal(hOffline.title, "Vector Daemon Offline");
+
+  const hNotInjected = app.evaluateFrameworkHealth(
+    {
+      Active: false,
+      "System Server Attached": false,
+      "Bridge Connected": false,
+      "SEPolicy Loaded": true,
+      "Dex2Oat OK": true,
+    },
+    { daemon_pid: "32177", shadow_state: "Isolated (Private NS)" }
+  );
+  assert.equal(hNotInjected.isActive, false);
+  assert.equal(hNotInjected.variant, "error");
+  assert.equal(hNotInjected.title, "Not Activated (Zygisk Not Injected)");
+
+  const hBridgeDown = app.evaluateFrameworkHealth(
+    {
+      Active: false,
+      "System Server Attached": true,
+      "Bridge Connected": false,
+      "SEPolicy Loaded": true,
+      "Dex2Oat OK": true,
+    },
+    { daemon_pid: "32177", shadow_state: "Isolated (Private NS)" }
+  );
+  assert.equal(hBridgeDown.isActive, false);
+  assert.equal(hBridgeDown.variant, "error");
+  assert.equal(hBridgeDown.title, "Not Activated (Bridge Disconnected)");
+
+  const hSepolicyMissing = app.evaluateFrameworkHealth(
+    {
+      Active: false,
+      "System Server Attached": true,
+      "Bridge Connected": true,
+      "SEPolicy Loaded": false,
+      "Dex2Oat OK": true,
+    },
+    { daemon_pid: "32177", shadow_state: "Isolated (Private NS)" }
+  );
+  assert.equal(hSepolicyMissing.isActive, false);
+  assert.equal(hSepolicyMissing.variant, "warning");
+  assert.equal(hSepolicyMissing.title, "Degraded (SEPolicy Not Loaded)");
+
+  const hActive = app.evaluateFrameworkHealth(
+    {
+      Active: true,
+      "System Server Attached": true,
+      "Bridge Connected": true,
+      "SEPolicy Loaded": true,
+      "Dex2Oat OK": true,
+      "Attached Processes": 4,
+    },
+    { daemon_pid: "32177", shadow_state: "Isolated (Private NS)" }
+  );
+  assert.equal(hActive.isActive, true);
+  assert.equal(hActive.variant, "ok");
+  assert.equal(hActive.title, "Vector-SRX Active");
+
   console.log("PASS webui JS harness: app.js helpers, scope checklist DOM, & theme.js state cycling verified");
 })().catch((err) => {
   console.error(err);

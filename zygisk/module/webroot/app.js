@@ -598,6 +598,91 @@
     };
   }
 
+  function evaluateFrameworkHealth(status, probe) {
+    const p = probe && typeof probe === "object" ? probe : {};
+    const daemonPid = p.daemon_pid ? String(p.daemon_pid) : "";
+    const shadowState = p.shadow_state ? String(p.shadow_state) : "--";
+    const shadowLeaked = shadowState === "Leaked (Global NS)";
+
+    if (!status || typeof status !== "object") {
+      return {
+        isActive: false,
+        variant: "error",
+        title: daemonPid ? "Daemon Unresponsive" : "Vector Daemon Offline",
+        reason: daemonPid
+          ? "Daemon process is running, but CLI IPC did not respond"
+          : "vectord is not running",
+      };
+    }
+
+    const systemServerAttached = status["System Server Attached"];
+    const bridgeConnected = status["Bridge Connected"];
+    const sepolicyLoaded = status["SEPolicy Loaded"];
+    const dex2oatOk = status["Dex2Oat OK"];
+    const explicitActive = status["Active"];
+
+    if (systemServerAttached === false) {
+      return {
+        isActive: false,
+        variant: "error",
+        title: "Not Activated (Zygisk Not Injected)",
+        reason: "vectord is running, but Vector never reached system_server",
+      };
+    }
+
+    if (bridgeConnected === false) {
+      return {
+        isActive: false,
+        variant: "error",
+        title: "Not Activated (Bridge Disconnected)",
+        reason: "Vector reached system_server, but the activity IPC bridge is down",
+      };
+    }
+
+    if (sepolicyLoaded === false) {
+      return {
+        isActive: false,
+        variant: "warning",
+        title: "Degraded (SEPolicy Not Loaded)",
+        reason: "SELinux policy patch is missing; hooks may be blocked",
+      };
+    }
+
+    if (explicitActive === false) {
+      return {
+        isActive: false,
+        variant: "error",
+        title: "Vector-SRX Inactive",
+        reason: "Framework reported inactive runtime state",
+      };
+    }
+
+    if (dex2oatOk === false) {
+      return {
+        isActive: true,
+        variant: "warning",
+        title: "Degraded (Dex2Oat Wrapper)",
+        reason: "Dex2Oat inlining suppression is degraded",
+      };
+    }
+
+    if (shadowLeaked) {
+      return {
+        isActive: true,
+        variant: "warning",
+        title: "Active (Shadow Leak Warning)",
+        reason: "Shadow mount detected in PID 1 global namespace",
+      };
+    }
+
+    return {
+      isActive: true,
+      variant: "ok",
+      title: "Vector-SRX Active",
+      reason: "",
+    };
+  }
+
   function buildSystemProbeCommand() {
     return [
       "printf 'android_release=%s\\n' \"$(getprop ro.build.version.release 2>/dev/null)\"",
@@ -610,6 +695,7 @@
       "printf 'root_impl=%s\\n' \"$root_impl\"",
       "zygisk_impl=\"Unknown\"",
       "for zprop in /data/adb/modules/zygisksu/module.prop /data/adb/modules/rezygisk/module.prop /data/adb/modules/neozygisk/module.prop; do zdir=\"${zprop%/module.prop}\"; if [ -f \"$zprop\" ] && [ ! -e \"$zdir/disable\" ] && [ ! -e \"$zdir/remove\" ]; then zname=$(sed -n 's/^name=//p' \"$zprop\" 2>/dev/null | head -n 1); [ -n \"$zname\" ] && zygisk_impl=\"$zname\" && break; fi; done",
+      "if [ \"$zygisk_impl\" = \"Unknown\" ]; then for p in /proc/[0-9]*; do [ -r \"$p/cmdline\" ] || continue; cmd=$(tr '\\000' ' ' < \"$p/cmdline\" 2>/dev/null); case \"$cmd\" in *zygiskd64*|*zygiskd32*|*zygiskd*) zygisk_impl=\"Built-in Zygisk\"; break;; esac; done; fi",
       "if [ \"$zygisk_impl\" = \"Unknown\" ] && [ \"$root_impl\" = \"Magisk\" ]; then zygisk_impl=\"Magisk Zygisk\"; fi",
       "printf 'zygisk_impl=%s\\n' \"$zygisk_impl\"",
       "daemon_pid=\"\"",
@@ -857,28 +943,29 @@
             ? String(filterModules(state.modules, "", "enabled").length)
             : "--";
 
-      const isHealthy = Boolean(status);
+      const health = evaluateFrameworkHealth(status, probe);
       const shadowLeaked = shadowState === "Leaked (Global NS)";
 
-      if (!isHealthy) {
-        setHeroVisualState("error");
-        el.heroTitle.textContent = daemonPid ? "Daemon Unresponsive" : "Vector Daemon Offline";
+      setHeroVisualState(health.variant);
+      el.heroTitle.textContent = health.title;
+      if (!status) {
         el.heroSubtitle.textContent = `Module zygisk_vector • ${modVersion}`;
-      } else if (shadowLeaked) {
-        setHeroVisualState("warning");
-        el.heroTitle.textContent = "Active (Shadow Leak Warning)";
-        el.heroSubtitle.textContent = `v${fwVer || "--"} (code ${verCode || "--"}) • ${modVersion}`;
+      } else if (health.reason) {
+        el.heroSubtitle.textContent = `${health.reason} • v${fwVer || "--"} (${verCode || "--"})`;
       } else {
-        setHeroVisualState("ok");
-        el.heroTitle.textContent = "Vector-SRX Active";
-        el.heroSubtitle.textContent = `v${fwVer || "--"} (code ${verCode || "--"}) • ${modVersion}`;
+        const procCount =
+          status["Attached Processes"] !== undefined
+            ? ` • ${status["Attached Processes"]} hooked`
+            : "";
+        el.heroSubtitle.textContent = `v${fwVer || "--"} (code ${verCode || "--"})${procCount} • ${modVersion}`;
       }
 
       el.badgeApi.textContent = `API ${apiVer}`;
-      el.badgeApi.className = isHealthy ? "u-badge is-success" : "u-badge is-alert";
+      el.badgeApi.className = health.isActive ? "u-badge is-success" : "u-badge is-alert";
 
       el.badgeZygisk.textContent = zygiskImpl !== "--" ? zygiskImpl : "Zygisk --";
-      el.badgeZygisk.className = "u-badge";
+      el.badgeZygisk.className =
+        status && status["System Server Attached"] === false ? "u-badge is-alert" : "u-badge";
 
       el.badgeAssistant.textContent = state.assistantEnabled ? "Assistant On" : "Assistant Off";
       el.badgeAssistant.className = state.assistantEnabled ? "u-badge is-success" : "u-badge";
@@ -2056,6 +2143,7 @@
     normalizeScopePackage,
     buildScopeChecklist,
     filterScopeChecklist,
+    evaluateFrameworkHealth,
     hasRootBridge,
     execShell,
     execCliJson,

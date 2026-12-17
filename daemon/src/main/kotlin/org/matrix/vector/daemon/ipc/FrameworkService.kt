@@ -289,6 +289,8 @@ object FrameworkService : IFrameworkService.Stub() {
         it.key.uid == Process.SYSTEM_UID && it.processName == "system" && it.heartBeat.isBinderAlive
       }
 
+  fun attachedProcessCount(): Int = processes.values.count { it.heartBeat.isBinderAlive }
+
   fun reconnectSystemModule(
       packageName: String,
       loadedVersionCode: Long,

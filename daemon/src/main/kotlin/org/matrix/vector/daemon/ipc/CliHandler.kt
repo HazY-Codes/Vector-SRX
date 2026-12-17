@@ -8,6 +8,7 @@ import org.matrix.vector.ipc.ScopeEntry
 import org.matrix.vector.daemon.BuildConfig
 import org.matrix.vector.daemon.CliRequest
 import org.matrix.vector.daemon.CliResponse
+import org.matrix.vector.daemon.VectorDaemon
 import org.matrix.vector.daemon.data.ConfigCache
 import org.matrix.vector.daemon.data.ModuleDatabase
 import org.matrix.vector.daemon.data.PreferenceStore
@@ -37,7 +38,19 @@ object CliHandler {
   }
 
   private fun handleStatus(): Map<String, Any> {
+    val systemServerAttached = SystemServerService.systemServerRequested
+    val bridgeConnected = VectorDaemon.isBridgeConnected()
+    val sepolicyLoaded = ManagerService.isSepolicyLoaded()
+    val dex2oatOk =
+        ManagerService.getDex2OatWrapperState() == 0 || ManagerService.isDex2OatInliningDisabled()
+    val active = systemServerAttached && bridgeConnected && sepolicyLoaded
     return mapOf(
+        "Active" to active,
+        "System Server Attached" to systemServerAttached,
+        "Bridge Connected" to bridgeConnected,
+        "SEPolicy Loaded" to sepolicyLoaded,
+        "Dex2Oat OK" to dex2oatOk,
+        "Attached Processes" to FrameworkService.attachedProcessCount(),
         "Framework Version" to BuildConfig.VERSION_NAME,
         "Version Code" to BuildConfig.VERSION_CODE,
         "API Version" to IXposedService.LIB_API,
