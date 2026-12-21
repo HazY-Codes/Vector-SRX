@@ -72,8 +72,10 @@ object VectorDaemon {
    * using compareAndSet so duplicate death callbacks cannot run recovery twice.
    */
   private val bridgeBinder = AtomicReference<IBinder>()
+  private val bridgeInjected = java.util.concurrent.atomic.AtomicBoolean(false)
 
-  fun isBridgeConnected(): Boolean = bridgeBinder.get()?.isBinderAlive == true
+  fun isBridgeConnected(): Boolean =
+      bridgeInjected.get() && bridgeBinder.get()?.isBinderAlive == true
 
   @JvmStatic
   fun main(args: Array<String>) {
@@ -247,6 +249,7 @@ object VectorDaemon {
                   object : IBinder.DeathRecipient {
                     override fun binderDied() {
                       if (!bridgeBinder.compareAndSet(candidate, null)) return
+                      bridgeInjected.set(false)
                       runCatching { candidate.unlinkToDeath(this, 0) }
 
                       val leaseResult = FileSystem.tryAcquireReinjectionLease(daemonInstanceId)
@@ -327,6 +330,7 @@ object VectorDaemon {
               }
             }
 
+            bridgeInjected.set(success)
             if (success) {
               Log.i(TAG, "Successfully injected Vector IPC binder for applications.")
               // Only the name we invented for a late injection: `serial` is a real service name,

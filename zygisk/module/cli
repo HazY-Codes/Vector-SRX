@@ -2,8 +2,8 @@
 
 tmpDaemonApk="/data/local/tmp/daemon.apk"
 
-# Safely check for debug APK and set classpath
-if [ -r "$tmpDaemonApk" ]; then
+# Only honor /data/local/tmp/daemon.apk when explicitly opted in for local debugging.
+if [ "${VECTOR_DEBUG_TMP_DAEMON:-0}" = "1" ] && [ -r "$tmpDaemonApk" ]; then
 	java_options="-Djava.class.path=$tmpDaemonApk"
 else
 	dex_path=""
