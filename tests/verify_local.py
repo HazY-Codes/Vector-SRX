@@ -374,8 +374,13 @@ def check_release_consistency(offline: bool = False) -> bool:
         print(f"FAIL: zipUrl is not a release asset URL: {meta['zipUrl']}")
         return False
     tag, asset = m.group(1), meta['zipUrl'].rsplit('/', 1)[-1]
+    is_canary_tag = (tag == f"canary-{meta['versionCode']}")
 
-    if tag != meta['version']:
+    if is_canary_tag:
+        if not (meta['version'] == tag or meta['version'].endswith(f"-{tag}")):
+            print(f"FAIL: canary zipUrl tag {tag!r} disagrees with version {meta['version']!r}")
+            return False
+    elif tag != meta['version']:
         print(f"FAIL: zipUrl is for tag {tag!r} but version says {meta['version']!r}")
         return False
 
@@ -408,6 +413,28 @@ def check_release_consistency(offline: bool = False) -> bool:
             f'but update.json changelog uses branch {changelog_branch!r}'
         )
         return False
+
+    # Validate KernelSU Modules Registry manifest (module.yaml) when present
+    module_yaml = ROOT / 'module.yaml'
+    if not module_yaml.is_file():
+        print('FAIL: root module.yaml missing (required for KernelSU Modules Registry)')
+        return False
+    yaml_text = module_yaml.read_text(encoding='utf-8')
+    if not re.search(r'^schemaVersion:\s*1\s*$', yaml_text, re.MULTILINE):
+        print('FAIL: module.yaml must declare schemaVersion: 1')
+        return False
+    if not re.search(r'^id:\s*zygisk_vector\s*$', yaml_text, re.MULTILINE):
+        print('FAIL: module.yaml id must match module.prop id (zygisk_vector)')
+        return False
+    for path_key in ('description', 'icon'):
+        pm = re.search(rf'^{path_key}:\s*(\S+)\s*$', yaml_text, re.MULTILINE)
+        if not pm:
+            print(f'FAIL: module.yaml missing {path_key}')
+            return False
+        ref_path = ROOT / pm.group(1)
+        if not ref_path.is_file():
+            print(f'FAIL: module.yaml {path_key} points to missing file: {pm.group(1)}')
+            return False
 
     if offline:
         print('PASS [Release Metadata (offline checks verified; live GitHub checks skipped via --offline)]')
@@ -452,10 +479,15 @@ def check_release_consistency(offline: bool = False) -> bool:
             return False
 
         declared = re.match(r'^([^\s(]+)', built_version or '')
-        if declared and declared.group(1) != meta['version']:
-            print(f"FAIL: update.json version {meta['version']!r} disagrees with {asset}'s "
-                  f"module.prop version {built_version!r}")
-            return False
+        if declared:
+            expected_ok = (
+                meta['version'] == declared.group(1)
+                or (is_canary_tag and meta['version'] == f"{declared.group(1)}-{tag}")
+            )
+            if not expected_ok:
+                print(f"FAIL: update.json version {meta['version']!r} disagrees with {asset}'s "
+                      f"module.prop version {built_version!r}")
+                return False
 
         print(f'      cross-checked against {asset}: versionCode={built_code}, '
               f'version={built_version}')

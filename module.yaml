@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/KernelSU-Modules/tools/main/schemas/module.schema.json
+schemaVersion: 1
+id: zygisk_vector
+name: Vector-SRX
+summary: Soft-Reboot Extended Xposed/libxposed API 102 framework for Android 8.1 ~ 17 (KernelSU / Magisk / Zygisk) with built-in WebUI.
+description: README.md
+license: GPL-3.0-only
+homepage: https://github.com/HazY-Codes/Vector-SRX
+support: https://github.com/HazY-Codes/Vector-SRX/issues
+tags: [xposed, libxposed, zygisk, soft-reboot, webui]
+icon: assets/icon.png
+metamodule: false
+
+authors:
+  - name: JingMatrix
+    url: https://github.com/JingMatrix
+  - name: byemaxx
+    url: https://github.com/byemaxx
+  - name: HazY-Codes
+    url: https://github.com/HazY-Codes
+
+compatibility:
+  androidMinApi: 27
+  architectures: [arm64-v8a, armeabi-v7a, x86_64, x86]
+
+release:
+  assetPattern: "Vector-SRX-*-Release.zip"

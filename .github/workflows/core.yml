@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Vector')) }}
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && (startsWith(github.event.head_commit.message, 'Release Vector') || startsWith(github.event.head_commit.message, 'chore(update):'))) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -239,3 +239,54 @@ jobs:
             echo "Removing $old"
             gh release delete "$old" --yes --cleanup-tag
           done
+
+      - name: Sync zygisk/update.json for KernelSU / APatch / Magisk managers
+        if: >-
+          success() &&
+          (
+            (github.ref_type == 'tag' && startsWith(github.ref_name, 'v')) ||
+            ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main')
+          )
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          VERSION_NAME: ${{ steps.prepareArtifact.outputs.versionName }}
+          VERSION_CODE: ${{ steps.prepareArtifact.outputs.versionCode }}
+          RELEASE_ASSET: ${{ steps.prepareArtifact.outputs.zygiskReleaseName }}.zip
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_TYPE" = "tag" ]; then
+            release_tag="$REF_NAME"
+            display_version="$REF_NAME"
+          else
+            release_tag="canary-${VERSION_CODE}"
+            display_version="${VERSION_NAME}-canary-${VERSION_CODE}"
+          fi
+
+          git fetch origin main
+          git checkout -B main origin/main
+
+          python3 - <<PY
+          import json
+          from pathlib import Path
+          data = {
+              "version": "${display_version}",
+              "versionCode": int("${VERSION_CODE}"),
+              "zipUrl": "https://github.com/${REPO}/releases/download/${release_tag}/${RELEASE_ASSET}",
+              "changelog": "https://raw.githubusercontent.com/${REPO}/main/zygisk/changelog.md",
+          }
+          Path("zygisk/update.json").write_text(json.dumps(data, indent=4) + "\n", encoding="utf-8")
+          PY
+
+          if git diff --quiet -- zygisk/update.json; then
+            echo "zygisk/update.json already up to date (${release_tag})."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add zygisk/update.json
+          git commit -m "chore(update): point update.json to ${release_tag} [skip ci]"
+          git push origin main
