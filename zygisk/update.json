@@ -1,6 +1,6 @@
 {
-    "version": "v2.2.1-canary-3155",
-    "versionCode": 3155,
-    "zipUrl": "https://github.com/HazY-Codes/Vector-SRX/releases/download/canary-3155/Vector-SRX-v2.2.1-3155-Release.zip",
+    "version": "v2.2.1-canary-3157",
+    "versionCode": 3157,
+    "zipUrl": "https://github.com/HazY-Codes/Vector-SRX/releases/download/canary-3157/Vector-SRX-v2.2.1-3157-Release.zip",
     "changelog": "https://raw.githubusercontent.com/HazY-Codes/Vector-SRX/main/zygisk/changelog.md"
 }
