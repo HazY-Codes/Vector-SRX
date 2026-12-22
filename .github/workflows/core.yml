@@ -128,12 +128,15 @@ jobs:
           zygiskDebugName=$(basename zygisk/release/Vector-SRX-v*-Debug.zip .zip)
           versionName=$(echo "$zygiskDebugName" | sed -E 's/^Vector-SRX-(v[^-]+)-([0-9]+)-Debug$/\1/')
           versionCode=$(echo "$zygiskDebugName" | sed -E 's/^Vector-SRX-(v[^-]+)-([0-9]+)-Debug$/\2/')
+          managerReleaseApk="Vector-SRX-Manager-${versionName}-${versionCode}-Release.apk"
           echo "zygiskReleaseName=$zygiskReleaseName" >> "$GITHUB_OUTPUT"
           echo "zygiskDebugName=$zygiskDebugName" >> "$GITHUB_OUTPUT"
           echo "versionName=$versionName" >> "$GITHUB_OUTPUT"
           echo "versionCode=$versionCode" >> "$GITHUB_OUTPUT"
+          echo "managerReleaseApk=$managerReleaseApk" >> "$GITHUB_OUTPUT"
           unzip zygisk/release/Vector-SRX-v*-Release.zip -d Vector-SRX-Release
           unzip zygisk/release/Vector-SRX-v*-Debug.zip -d Vector-SRX-Debug
+          cp Vector-SRX-Release/manager.apk "zygisk/release/${managerReleaseApk}"
 
       - name: Upload zygisk release
         uses: actions/upload-artifact@v7
@@ -180,7 +183,8 @@ jobs:
             --title "Vector-SRX ${TAG}" \
             --notes "$notes" \
             zygisk/release/Vector-SRX-v*-Release.zip \
-            zygisk/release/Vector-SRX-v*-Debug.zip
+            zygisk/release/Vector-SRX-v*-Debug.zip \
+            zygisk/release/Vector-SRX-Manager-v*-Release.apk
 
       - name: Publish canary prerelease
         if: >-
@@ -191,6 +195,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION_CODE: ${{ steps.prepareArtifact.outputs.versionCode }}
           VERSION_NAME: ${{ steps.prepareArtifact.outputs.versionName }}
+          MANAGER_APK: ${{ steps.prepareArtifact.outputs.managerReleaseApk }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
         run: |
@@ -210,6 +215,7 @@ jobs:
           | :-- | :-- |
           | \`Vector-SRX-${VERSION_NAME}-${VERSION_CODE}-Debug.zip\` | Troubleshooting soft-reboot, reinjection, or module issues (verbose logging). |
           | \`Vector-SRX-${VERSION_NAME}-${VERSION_CODE}-Release.zip\` | Daily use with the latest fixes and optimizations. |
+          | \`${MANAGER_APK}\` | Standalone Vector-SRX Manager APK (also bundled inside the module ZIPs). |
 
           Only the five most recent canaries are kept.
           EOF
@@ -222,7 +228,8 @@ jobs:
             --title "Vector-SRX ${VERSION_NAME} canary ${VERSION_CODE}" \
             --notes "$notes" \
             zygisk/release/Vector-SRX-v*-Release.zip \
-            zygisk/release/Vector-SRX-v*-Debug.zip
+            zygisk/release/Vector-SRX-v*-Debug.zip \
+            zygisk/release/Vector-SRX-Manager-v*-Release.apk
 
       - name: Keep only the five most recent canaries
         if: >-
